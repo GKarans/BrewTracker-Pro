@@ -8,6 +8,7 @@ export const BATCH_STATUS = Object.freeze({
 export const ACTION_TYPES = Object.freeze({
   SPUND: "spund",
   DRY_HOP: "dry_hop",
+  DRY_HOP_2: "dry_hop_2",
   COOL: "cool",
   FINISH: "finish",
 });
@@ -15,6 +16,7 @@ export const ACTION_TYPES = Object.freeze({
 export const ACTION_LABELS = Object.freeze({
   spund: "Aizgriezt vārstu",
   dry_hop: "Pievienot Dry Hop",
+  dry_hop_2: "Pievienot Dry Hop 2",
   cool: "Iestatīt 0 °C",
   finish: "Pildīšana",
 });
@@ -255,6 +257,11 @@ export function getRecommendedAction(batch) {
 
 export function getDailyTasks(batch, date = new Date()) {
   if (batch.status === BATCH_STATUS.FINISHED) return [];
+  // The brewery does not take routine readings on Saturday or Sunday.
+  // Process actions are still shown when they are due; only the automatic
+  // daily-measurement reminder is suppressed.
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Riga", weekday: "short" }).format(date);
+  const weekend = weekday === "Sat" || weekday === "Sun";
   const dateKey = localDateKey(date);
   const latest = batch.measurements?.at(-1);
   const recommendation = getRecommendedAction(batch);
@@ -266,7 +273,7 @@ export function getDailyTasks(batch, date = new Date()) {
   }
 
   const measuredToday = batch.measurements?.some((measurement) => localDateKey(measurement.measuredAt) === dateKey);
-  if (!measuredToday && !completed.has(ACTION_TYPES.COOL) && recommendation.type !== "package") {
+  if (!weekend && !measuredToday && !completed.has(ACTION_TYPES.COOL) && recommendation.type !== "package") {
     tasks.push({
       type: "measure",
       label: latest ? "Paņem obligāto dienas mērījumu" : "Ievadi pirmo mērījumu",

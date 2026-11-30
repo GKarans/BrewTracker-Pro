@@ -729,9 +729,16 @@ function predictionPanel(batch, stats) {
   return `<section class="predictions">${items.map((type) => { const stat = stats[type]; const completed = batch.actions.find((action) => action.type === type); return `<article><span>${ACTION_LABELS[type]}</span><strong>${completed ? formatDate(completed.performedAt) : stat ? `ap ${formatDate(addDays(batch.brewDate, stat.averageDays))}` : "Vēl nav datu"}</strong><small>${completed ? "Izpildīts" : stat ? `Vidēji ${stat.averageDays.toFixed(1)} dienās · ${stat.count} partijas` : "Prognoze parādīsies pēc pabeigtas partijas"}</small></article>`; }).join("")}</section>`;
 }
 
-function actionButton(batch, type) {
-  const action = batch.actions.find((item) => item.type === type);
-  return `<button data-batch-action="${type}" class="process-action ${action ? "done" : ""}" ${batch.status === BATCH_STATUS.FINISHED ? "disabled" : ""}><span>${icon(action ? "CircleCheckBig" : "Circle", 22)}<span><strong>${ACTION_LABELS[type]}</strong><small>${action ? `${formatDate(action.performedAt)} · ${action.gravity ?? "—"}` : "Atzīmēt kā izpildītu"}</small></span></span>${icon("ChevronRight")}</button>`;
+function actionButton(batch, type, extra = false) {
+  const actions = batch.actions.filter((item) => item.type === type).sort((a,b)=>new Date(a.performedAt)-new Date(b.performedAt));
+  if (type === ACTION_TYPES.DRY_HOP && actions.length) {
+    const first = `<button class="process-action done" disabled><span>${icon("CircleCheckBig", 22)}<span><strong>${ACTION_LABELS[type]}</strong><small>${formatDate(actions[0].performedAt)} · ${actions[0].gravity ?? "—"}</small></span></span></button>`;
+    return `${first}${actionButton(batch, ACTION_TYPES.DRY_HOP_2)}`;
+  }
+  const action = extra ? null : actions[0];
+  const title = extra ? `${ACTION_LABELS[type]} #${actions.length + 1}` : ACTION_LABELS[type];
+  const hint = extra ? "Pievienot papildu darbību" : action ? `${formatDate(action.performedAt)} · ${action.gravity ?? "—"}` : "Atzīmēt kā izpildītu";
+  return `<button data-batch-action="${type}" ${extra ? "data-extra-dryhop=\"true\"" : ""} class="process-action ${action ? "done" : ""}" ${batch.status === BATCH_STATUS.FINISHED ? "disabled" : ""}><span>${icon(action ? "CircleCheckBig" : "Circle", 22)}<span><strong>${title}</strong><small>${hint}</small></span></span>${icon("ChevronRight")}</button>`;
 }
 
 function measurementTable(batch) {
@@ -818,11 +825,12 @@ async function submitMeasurement(form) {
   } catch (error) { document.querySelector("#measurement-error").textContent = error.message; }
 }
 
-function actionDialog(type) {
+function actionDialog(type, extraDryHop = false) {
   const batch = state.batches.find((item) => item.id === selectedBatchId);
   const latest = batch.measurements.at(-1);
   const dialog = document.createElement("dialog");
   dialog.innerHTML = `<form method="dialog" id="action-form" class="dialog-card"><button class="dialog-close" value="cancel">${icon("X")}</button><p class="eyebrow">Procesa darbība</p><h2>${ACTION_LABELS[type]}</h2><p>Fiksē mērījumus darbības izpildes brīdī.</p><div class="measurement-form"><div class="field full"><label>Darbības datums un laiks</label><input name="performedAt" type="datetime-local" value="${localDateTimeValue()}" required></div><div class="field"><label>Blīvums</label><input name="gravity" value="${latest?.gravity ?? ""}" required></div><div class="field"><label>pH</label><input name="ph" type="number" step="0.01" value="${latest?.ph ?? ""}" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" step="0.1" value="${latest?.temperature ?? ""}" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" step="0.01" value="${latest?.pressure ?? ""}"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" value="${latest?.co2Vol ?? ""}"></div><div class="field"><label>CO₂ metode/ierīce <small>(vajag karbonizācijas analīzei)</small></label><input name="co2MeasurementMethod" value="${escapeHtml(latest?.co2MeasurementMethod ?? "")}" placeholder="Piem., CBox"></div><div class="form-error full" id="action-error"></div><button class="primary full" value="default">Apstiprināt darbību</button></div></form>`;
+  dialog.querySelector("form").dataset.extraDryhop = String(extraDryHop);
   document.body.append(dialog); dialog.showModal();
   dialog.addEventListener("close", async () => { if (dialog.returnValue === "default") await completeAction(type, dialog.querySelector("form")); dialog.remove(); });
 }
@@ -973,16 +981,20 @@ async function completeAction(type, form) {
     const warnings = detectMeasurementWarnings(draft, previous, batch.measurements, { latest });
     const override = await confirmMeasurementWarnings(warnings, previous);
     if (warnings.length && !override) return;
-    const previousAction = batch.actions.find((item) => item.type === type);
+    const extraDryHop = [ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2].includes(type) && (form.dataset.extraDryhop === "true" || type === ACTION_TYPES.DRY_HOP_2);
+    const previousAction = extraDryHop ? null : batch.actions.find((item) => item.type === type);
     const action = { id: previousAction?.id || crypto.randomUUID(), version: previousAction?.version || 0, type, performedAt: measuredAt, gravity: draft.gravity, ph: draft.ph, temperature: draft.temperature, pressure: draft.pressure, operatorId: currentOperator().id };
-    batch.actions = batch.actions.filter((item) => item.type !== type); batch.actions.push(action);
-    if (type === ACTION_TYPES.DRY_HOP) batch.status = BATCH_STATUS.DRY_HOP;
+    if (!extraDryHop) batch.actions = batch.actions.filter((item) => item.type !== type);
+    batch.actions.push(action);
+    if ([ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2].includes(type)) batch.status = BATCH_STATUS.DRY_HOP;
     if (type === ACTION_TYPES.COOL) batch.status = BATCH_STATUS.COOLING;
     if (type === ACTION_TYPES.FINISH) batch.status = BATCH_STATUS.FINISHED;
     const actionMeasurement = { id: crypto.randomUUID(), version: 0, ...draft, note: ACTION_LABELS[type], operatorId: action.operatorId, processActionId: action.id, warningCodes: warnings.map((item) => item.code), warningDetails: warnings, anomalyConfirmedAt: override?.confirmedAt || null, anomalyReason: override?.reason || null, anomalyBaselineId: previous?.id || null };
     batch.measurements.push(actionMeasurement);
-    const workItem=acceptedWorkItem(batch.id,type);
-    if (!await saveAndSync({ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: action.id, measurementId: actionMeasurement.id, workItemId:workItem.id, workItemVersion:workItem.version })) return;
+    const workItem=extraDryHop ? null : acceptedWorkItem(batch.id,type);
+    const syncEvent={ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: action.id, measurementId: actionMeasurement.id };
+    if (workItem) { syncEvent.workItemId=workItem.id; syncEvent.workItemVersion=workItem.version; }
+    if (!await saveAndSync(syncEvent)) return;
     render();
   } catch (error) { alert(error.message); }
 }
@@ -1075,7 +1087,15 @@ function workReasonDialog(transition) {
 
 async function transitionWorkItem(item, transition, { reason=null, newDueAt=null, measurementId=null, actionId=null }={}) {
   if(!navigator.onLine) throw new Error("Darba pieņemšanai vai statusa maiņai nepieciešams internets, lai divi operatori to nepaņemtu reizē.");
-  const { error }=await supabase.rpc("transition_work_item",{session_token:operatorSessionToken(),target_work_item_id:item.id,transition,expected_version:item.version,reason,new_due_at:newDueAt,measurement_id:measurementId,action_id:actionId});
+  const change=async (candidate)=>supabase.rpc("transition_work_item",{session_token:operatorSessionToken(),target_work_item_id:candidate.id,transition,expected_version:candidate.version,reason,new_due_at:newDueAt,measurement_id:measurementId,action_id:actionId});
+  let { error }=await change(item);
+  if(error?.message?.includes("VERSION_CONFLICT")) {
+    // Work items may be regenerated in another browser between opening this
+    // dialog and pressing Accept. Refresh once and retry the same transition.
+    await refreshRemoteState();
+    const fresh=(state.workItems || []).find((candidate)=>candidate.id===item.id);
+    if(fresh && fresh.status===item.status) ({ error }=await change(fresh));
+  }
   if(error)throw error;
   await refreshRemoteState();
 }
@@ -1415,7 +1435,11 @@ document.addEventListener("click", async (event) => {
   const workItemButton = event.target.closest("[data-open-work-item]");
   if (workItemButton) { workItemDialog(workItemButton.dataset.openWorkItem); return; }
   const actionButton = event.target.closest("[data-batch-action]");
-  if (actionButton) { if(await ensureAcceptedWork(selectedBatchId,actionButton.dataset.batchAction))actionDialog(actionButton.dataset.batchAction); return; }
+  if (actionButton) {
+    const extraDryHop = actionButton.dataset.extraDryhop === "true" || actionButton.dataset.batchAction === ACTION_TYPES.DRY_HOP_2;
+    if (extraDryHop || await ensureAcceptedWork(selectedBatchId,actionButton.dataset.batchAction)) actionDialog(actionButton.dataset.batchAction, extraDryHop);
+    return;
+  }
   if (event.target.closest("[data-filter-to-brite]")) { if(await ensureAcceptedWork(selectedBatchId,"filter"))filterToBriteDialog(); return; }
   const finishPackagingButton = event.target.closest("[data-finish-packaging]");
   if (finishPackagingButton) { if(await ensureAcceptedWork(selectedBatchId,"package"))finishPackagingDialog(finishPackagingButton.dataset.finishPackaging); return; }
