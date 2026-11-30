@@ -75,7 +75,7 @@ export function comparableBatches(batches, beerTypeId) {
 
 export function processProfileKey(batch) {
   const volumeClass = Number(batch.volumeTons) > 4 ? "8t" : "4t";
-  return [volumeClass, batch.ogTarget, batch.fgTarget, batch.spundGravity, batch.hasDryHop ? batch.dryHopGravity : "no-dry-hop", batch.coolingGravity].join(":");
+  return [volumeClass, batch.ogTarget, batch.fgTarget, batch.spundGravity, batch.hasDryHop ? batch.dryHopGravity : "no-dry-hop", batch.dryHop2Gravity ?? "no-dry-hop-2", batch.coolingGravity].join(":");
 }
 
 export function sameProfileBatches(batches, reference) {

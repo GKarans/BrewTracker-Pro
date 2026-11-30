@@ -221,7 +221,7 @@ export function addDays(date, days) {
 
 export function calculateHistoryStats(batches, beerTypeId) {
   const relevant = batches.filter((batch) => batch.beerTypeId === beerTypeId && batch.status === BATCH_STATUS.FINISHED);
-  const actionTypes = [ACTION_TYPES.SPUND, ACTION_TYPES.DRY_HOP, ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
+  const actionTypes = [ACTION_TYPES.SPUND, ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2, ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
   return Object.fromEntries(actionTypes.map((type) => {
     const values = relevant.flatMap((batch) => {
       const action = batch.actions?.find((item) => item.type === type);
@@ -243,6 +243,9 @@ export function getRecommendedAction(batch) {
   }
   if (batch.hasDryHop && !completed.has(ACTION_TYPES.DRY_HOP) && latest.gravity <= batch.dryHopGravity) {
     return { type: ACTION_TYPES.DRY_HOP, label: "Pievieno Dry Hop", tone: "urgent" };
+  }
+  if (batch.dryHop2Gravity != null && !completed.has(ACTION_TYPES.DRY_HOP_2) && latest.gravity <= batch.dryHop2Gravity) {
+    return { type: ACTION_TYPES.DRY_HOP_2, label: "Pievieno Dry Hop 2", tone: "urgent" };
   }
   if (!completed.has(ACTION_TYPES.COOL) && latest.gravity <= batch.coolingGravity) {
     return { type: ACTION_TYPES.COOL, label: "Iestati temperatūru uz 0 °C", tone: "urgent" };
@@ -297,7 +300,7 @@ export function buildWorkTimeline(batches, date = new Date()) {
     const dailyTypes = new Set(daily.map((task) => task.type));
     const completed = new Set((batch.actions || []).map((action) => action.type));
     const stats = calculateHistoryStats(batches, batch.beerTypeId);
-    const types = [ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
+    const types = [ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
     const predictions = types.flatMap((type) => {
       const stat = stats[type];
       if (!stat || completed.has(type) || dailyTypes.has(type)) return [];
