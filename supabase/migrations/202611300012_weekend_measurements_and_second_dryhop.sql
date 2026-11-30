@@ -25,3 +25,16 @@ update public.work_items w
 set status='skipped', skipped_at=now(), skip_reason='Dublikāts: saglabāts viens dienas mērījuma darbs.'
 from ranked r
 where w.id=r.id and r.position > 1;
+
+-- Repair any status drift left by the earlier cleaning rollout: an active
+-- server-side batch is physical proof that its source tank is occupied, not
+-- free/dirty.  This never marks an empty tank clean.
+update public.fermenters f
+set cleanliness_status='occupied', cleaning_version=cleaning_version+1
+where f.vessel_type='fermenter'
+  and f.cleanliness_status <> 'occupied'
+  and exists (
+    select 1 from public.batches b
+    where b.fermenter_id=f.id and b.status <> 'finished'
+      and b.deleted_at is null and b.fermenter_released_at is null
+  );
