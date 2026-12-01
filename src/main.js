@@ -4,7 +4,7 @@ import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWo
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 import { fetchRemoteState, importBeerSmithHistory, syncEvent } from "./sync.js";
-import { ANALYSIS_METRICS, averageCurve, carbonationReadiness, comparableBatches, fermentationMetrics, sameProfileBatches, seriesForBatch } from "./analytics.js";
+import { ANALYSIS_METRICS, averageCurve, carbonationReadiness, comparableBatches, fermentationMetrics, seriesForBatch } from "./analytics.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
 
@@ -1186,7 +1186,11 @@ function analyticsPage() {
   if (!selected) { shell(`<main><section class="empty-state analysis-empty">${icon("ChartNoAxesCombined",44)}<h1>Analīzei vēl nav pabeigtu partiju ar mērījumiem</h1><p>Vēsturiskos importus ar nepilniem laukiem rādīsim kā nepilnas līknes — dati netiks izdomāti.</p></section></main>`, "Alus analīze"); return; }
   const baseCompleted = selected.completed;
   const latest = selected.active || baseCompleted.at(-1);
-  const all = sameProfileBatches(baseCompleted, latest);
+  // A brewery's useful baseline is every completed batch of this beer, not
+  // only batches whose targets happen to be identical. Older BeerSmith data
+  // often has missing or revised target values, while its actual readings are
+  // still valuable for comparing fermentation behaviour.
+  const all = baseCompleted;
   const visible = selected.active ? [selected.active] : all.slice(-5);
   shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās 5 pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni. Tukši vēsturiskie lauki netiek izgudroti. Kontroles diapazons parādās no 5 partiju parauga; mazākam paraugam rādām vidējo bez “normas” apgalvojuma.</p></section>${carbonationAdvisor(latest)}</main>`, "Alus analīze");
 }
@@ -1462,7 +1466,7 @@ document.addEventListener("click", async (event) => {
     const batch = state.batches.find((item) => item.id === batchPdfButton.dataset.exportBatchPdf);
     const beer = state.beerTypes.find((item) => item.id === batch?.beerTypeId);
     if (!batch || !beer) { alert("Partijas dati PDF atskaitei nav pieejami."); return; }
-    const historical = sameProfileBatches(comparableBatches(state.batches, beer.id), batch);
+    const historical = comparableBatches(state.batches, beer.id);
     try { openBatchPdfReport({ batch, beer, historicalBatches: historical, operators: state.operators }); }
     catch (error) { alert(error.message); }
     return;
