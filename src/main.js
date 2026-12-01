@@ -1200,10 +1200,17 @@ function analyticsPage() {
   const all = baseCompleted;
   const visible = selected.active ? [selected.active] : all.slice(-5);
   shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās 5 pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni. Tukši vēsturiskie lauki netiek izgudroti. Kontroles diapazons parādās no 5 partiju parauga; mazākam paraugam rādām vidējo bez “normas” apgalvojuma.</p></section>${carbonationAdvisor(latest)}</main>`, "Alus analīze");
+  const advisorData = carbonationReadiness(latest, state.carbonationAdvisories?.[latest.id] || {});
   const advisor = app.querySelector(".carbonation-advisor");
   const co2Target = Number(latest.co2Target);
   if (advisor && Number.isFinite(co2Target)) {
     advisor.querySelector(".panel-title")?.insertAdjacentHTML("afterend", `<div class="carbonation-target-summary"><strong>Pildīšanas dienas CO₂ mērķis: ${co2Target.toFixed(1)} vol</strong><span>Šis ir šīs partijas receptes mērķis. Dienas spiediena grafiks netiek radīts automātiski: līdzsvaru nosaka faktiskā alus temperatūra, izmērītais CO₂ un spiediens.</span></div>`);
+    if (advisorData.ready && advisorData.equilibriumGaugeBar != null) {
+      const withinLimit = advisorData.ceiling == null || advisorData.equilibriumGaugeBar <= advisorData.ceiling;
+      const temperature = Number(advisorData.latest.temperature).toFixed(1);
+      const reference = `<div class="carbonation-equilibrium ${withinLimit ? "" : "over-limit"}"><strong>${withinLimit ? "Līdzsvara manometra atsauce šim mērījumam" : "Atsauce pārsniedz ievadīto drošo robežu"}: ${advisorData.equilibriumGaugeBar.toFixed(2)} bar (gauge)</strong><span>Pie ${temperature} °C un ${co2Target.toFixed(1)} vol mērķa, tīram CO₂ un stabilai temperatūrai. Tā ir līdzsvara atsauce — ne automātiska komanda aizvērt vārstu vai palielināt spiedienu.</span></div>`;
+      advisor.querySelector(".carbonation-ready")?.insertAdjacentHTML("afterbegin", reference);
+    }
   }
 }
 

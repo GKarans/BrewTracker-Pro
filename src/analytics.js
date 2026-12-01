@@ -109,6 +109,25 @@ export function fermentationMetrics(batch, baselineBatches = []) {
   return { first, latest, gravityRate, phRate, apparentAttenuation, deviationPercent, firstDifference, predictedFgDay };
 }
 
+/**
+ * Pure-CO2 equilibrium reference, based on the published force-carbonation
+ * curve. It is deliberately bounded to the chart's operating range and is
+ * never an automated spunding or regulator command.
+ */
+export function pureCo2EquilibriumGaugeBar(temperatureC, targetVolumes, altitudeMeters = 0) {
+  const temperature = Number(temperatureC);
+  const volumes = Number(targetVolumes);
+  const altitude = Number(altitudeMeters);
+  if (!Number.isFinite(temperature) || !Number.isFinite(volumes) || temperature < 0 || temperature > 26.7 || volumes < 2 || volumes > 3.1) return null;
+  const fahrenheit = (temperature * 9 / 5) + 32;
+  const seaLevelPsi = -16.6999 - (0.0101059 * fahrenheit) + (0.00116512 * fahrenheit ** 2)
+    + (0.173354 * fahrenheit * volumes) + (4.24267 * volumes) - (0.0684226 * volumes ** 2);
+  // Published carbonation charts use gauge pressure and recommend +1 psi per
+  // 2000 ft above sea level. Invalid altitude intentionally stays sea level.
+  const gaugePsi = seaLevelPsi + (Number.isFinite(altitude) ? altitude / 609.6 : 0);
+  return gaugePsi * 0.0689476;
+}
+
 export function carbonationReadiness(batch, configuration = {}) {
   const latest = usableMeasurements(batch).at(-1);
   const blockers = [];
@@ -131,5 +150,6 @@ export function carbonationReadiness(batch, configuration = {}) {
   const co2Deficit = latest?.co2Vol != null && Number.isFinite(Number(batch.co2Target)) ? Number(batch.co2Target) - Number(latest.co2Vol) : null;
   const residualGravityPoints = latest?.gravity != null && configuration.confirmedTerminalGravity != null
     ? Math.max(0, Number(latest.gravity) - Number(configuration.confirmedTerminalGravity)) : null;
-  return { latest, blockers, ceiling: Number.isFinite(ceiling) ? ceiling : null, ready: blockers.length === 0, co2Deficit, residualGravityPoints };
+  const equilibriumGaugeBar = pureCo2EquilibriumGaugeBar(latest?.temperature, batch.co2Target, configuration.altitudeMeters);
+  return { latest, blockers, ceiling: Number.isFinite(ceiling) ? ceiling : null, ready: blockers.length === 0, co2Deficit, residualGravityPoints, equilibriumGaugeBar };
 }

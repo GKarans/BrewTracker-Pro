@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { averageCurve, carbonationReadiness, fermentationMetrics, seriesForBatch } from "../src/analytics.js";
+import { averageCurve, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
 
 const batch = (id, measurements, extra = {}) => ({ id, brewDate: "2026-11-01", fgTarget: 1012, co2Target: 2.4, hasDryHop: false, measurements, ...extra });
 const measurement = (day, gravity, extra = {}) => ({ measuredAt: `2026-11-${String(day + 1).padStart(2, "0")}T08:00:00Z`, gravity, ph: 4.4, temperature: 17, pressure: .7, ...extra });
@@ -35,6 +35,17 @@ describe("fermentation analysis", () => {
     });
     expect(result.ready).toBe(true);
     expect(result.ceiling).toBe(1.8);
+    expect(result.setpoint).toBeUndefined();
+  });
+  it("gives a bounded pure-CO2 equilibrium reference without turning it into a setpoint", () => {
+    expect(pureCo2EquilibriumGaugeBar(0.5, 2.4, 0)).toBeCloseTo(0.54, 1);
+    expect(pureCo2EquilibriumGaugeBar(17, 2.4, 15)).toBeGreaterThan(1);
+    expect(pureCo2EquilibriumGaugeBar(30, 2.4, 0)).toBeNull();
+    const result = carbonationReadiness(batch("a", [measurement(1, 1012, { co2Vol: 2.4, co2MeasurementMethod: "CBox", temperature: 17 })]), {
+      confirmedTerminalGravity: 1012, beerVolumeLiters: 3500, headspaceLiters: 500,
+      hardwareMaxBar: 2, prvLimitBar: 2, deviceLimitBar: 2, pressureBasis: "gauge", altitudeMeters: 15,
+    });
+    expect(result.equilibriumGaugeBar).toBeGreaterThan(1);
     expect(result.setpoint).toBeUndefined();
   });
   it("blocks advisory when a CO2 value has no method on the measurement", () => {
