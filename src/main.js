@@ -516,10 +516,10 @@ function showDailyTasks(sendSystemNotification = false) {
   const tasks = dailyTaskItems();
   if (!tasks.length) return;
   const dialog = document.createElement("dialog");
-  dialog.innerHTML = `<div class="dialog-card daily-dialog"><button class="dialog-close" data-close-daily>${icon("X")}</button><p class="eyebrow">Šodienas darbi</p><h2>${tasks.length} ${tasks.length === 1 ? "uzdevums" : "uzdevumi"}</h2><p>Atvēršana darbu nepieņem. Izvēlies darbu un nospied “Pieņemt”.</p><div class="daily-task-list">${tasks.map((task) => `<button ${task.id ? `data-open-work-item="${escapeHtml(task.id)}"` : `data-daily-batch="${escapeHtml(task.batch?.id || "")}"`} class="daily-task ${escapeHtml(task.tone)}"><span class="tank-number">${task.type === "backup" ? icon("Download",18) : escapeHtml(task.batch?.fermenterNumber || "?")}</span><span><strong>${escapeHtml(task.beerName)}</strong><small>${task.batch ? `#${escapeHtml(task.batch.batchNumber)} · ` : ""}${escapeHtml(task.label)}</small></span>${icon("ChevronRight")}</button>`).join("")}</div><button class="secondary full" data-close-daily>Aizvērt</button></div>`;
+  dialog.innerHTML = `<div class="dialog-card daily-dialog"><button class="dialog-close" data-close-daily>${icon("X")}</button><p class="eyebrow">Šodienas darbi</p><h2>${tasks.length} ${tasks.length === 1 ? "uzdevums" : "uzdevumi"}</h2><p>Atvēršana darbu nepieņem. Izvēlies darbu un nospied “Pieņemt”.</p><div class="daily-task-list">${tasks.map((task) => `<div class="daily-task-row"><button ${task.id ? `data-open-work-item="${escapeHtml(task.id)}"` : `data-daily-batch="${escapeHtml(task.batch?.id || "")}"`} class="daily-task ${escapeHtml(task.tone)}"><span class="tank-number">${task.type === "backup" ? icon("Download",18) : escapeHtml(task.batch?.fermenterNumber || "?")}</span><span><strong>${escapeHtml(task.beerName)}</strong><small>${task.batch ? `#${escapeHtml(task.batch.batchNumber)} · ` : ""}${escapeHtml(task.label)}</small></span>${icon("ChevronRight")}</button>${task.id ? `<button class="delete-daily-task" data-dismiss-daily-work="${escapeHtml(task.id)}" title="Dzēst paziņojumu">${icon("X",16)}</button>` : ""}</div>`).join("")}</div><button class="secondary full" data-close-daily>Aizvērt</button></div>`;
   document.body.append(dialog);
   dialog.addEventListener("close", () => dialog.remove());
-  dialog.addEventListener("click", (event) => {
+  dialog.addEventListener("click", async (event) => {
     if (event.target === dialog || event.target.closest("[data-close-daily]")) dialog.close();
     const batchButton = event.target.closest("[data-daily-batch]");
     if (batchButton) {
@@ -530,6 +530,13 @@ function showDailyTasks(sendSystemNotification = false) {
     }
     const workButton = event.target.closest("[data-open-work-item]");
     if (workButton) { dialog.close(); workItemDialog(workButton.dataset.openWorkItem); }
+    const dismissButton = event.target.closest("[data-dismiss-daily-work]");
+    if (dismissButton) {
+      const item = (state.workItems || []).find((candidate) => candidate.id === dismissButton.dataset.dismissDailyWork);
+      if (!item || !confirm("Dzēst šo paziņojumu no darbu saraksta?")) return;
+      try { await transitionWorkItem(item, "skip", { reason: "Operators manuāli izdzēsa paziņojumu." }); dialog.close(); render(); }
+      catch (error) { alert(`Paziņojumu neizdevās dzēst: ${friendlySyncError(error)}`); }
+    }
   });
   dialog.showModal();
 
