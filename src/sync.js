@@ -184,6 +184,17 @@ export async function importBeerSmithHistory(sessionToken, payload) {
   return throwOnError(result);
 }
 
+export async function deleteMeasurement(sessionToken, measurementId, expectedVersion, reason) {
+  if (!sessionToken) throw new Error("Operatora sesija nav pieejama mērījuma dzēšanai.");
+  const result = await supabase.rpc("delete_measurement_with_session", {
+    session_token: sessionToken,
+    target_measurement_id: measurementId,
+    expected_version: expectedVersion,
+    change_reason: reason,
+  });
+  return throwOnError(result);
+}
+
 function packagingPayload(item, batchId) {
   return {
     id: item.id, client_id: item.clientId || item.id, batch_id: batchId,
