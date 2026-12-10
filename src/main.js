@@ -8,6 +8,7 @@ import { ANALYSIS_METRICS, averageCurve, carbonationReadiness, comparableBatches
 import { parseBeerSmithUpload } from "./beersmith-import.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
+import { batchYearForDate, measurementContext, measurementWorkFields, nextBatchSequence, rigaDateKey, sortMeasurements } from "./record-entry.js";
 
 const app = document.querySelector("#app");
 let state = await loadState();
@@ -405,9 +406,9 @@ function isTransientSyncError(error) {
 
 function friendlySyncError(error) {
   const message = `${error?.message || error || "Nezināma kļūda"}`;
-  if (/duplicate key|unique constraint|batches_active_number/i.test(message)) return "partijas numurs jau tiek izmantots.";
   if (/one_active_batch_per_fermenter/i.test(message)) return "tvertne jau ir aizņemta; vispirms atbrīvo tvertni.";
   if (/one_unreleased_batch_per_fermenter/i.test(message)) return "tvertne vēl ir piesaistīta citai partijai.";
+  if (/duplicate key|unique constraint|batches_active_number/i.test(message)) return "partijas kārtas numurs jau tiek izmantots.";
   if (/VESSEL_NOT_READY/i.test(message)) return "tvertne ir netīra vai vēl nav gatava; vispirms reģistrē mazgāšanu.";
   return message;
 }
@@ -466,9 +467,6 @@ function vesselIsOccupied(number) {
 }
 function currentOperator() { return state.operators.find((operator) => operator.id === state.activeOperatorId) || state.operators[0]; }
 function today() { return rigaDateKey(); }
-function rigaDateKey(value = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/Riga", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(value));
-}
 function rigaLocalDateTimeToIso(dateKey, hour = 7, minute = 0) {
   const desired = Date.UTC(Number(dateKey.slice(0,4)), Number(dateKey.slice(5,7))-1, Number(dateKey.slice(8,10)), hour, minute);
   let instant = desired;
@@ -640,14 +638,22 @@ function tankCard(number) {
 }
 
 function newBatchForm(tank = "") {
-  const currentYear = new Date().getFullYear();
-  const existingThisYear = state.batches.filter((batch) => batch.year === currentYear);
-  const nextSequence = existingThisYear.length ? Math.max(...existingThisYear.map((batch) => batch.sequence)) + 1 : 1;
+  const date = today();
+  const nextSequence = nextBatchSequence(state.batches, batchYearForDate(date, date));
   const beerOptions = state.beerTypes.map((beer) => `<option value="${escapeHtml(beer.name)}">`).join("");
-  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Atpakaļ</button><section class="page-heading"><div><p class="eyebrow">Jauna fermentācija</p><h1>Izveidot partiju</h1></div></section><form id="batch-form" class="form-card"><div class="field full"><label>Alus nosaukums</label><input name="beerName" list="beer-types" required autocomplete="off"><datalist id="beer-types">${beerOptions}</datalist><small>Esošam nosaukumam tiks izmantoti saglabātie sliekšņi.</small></div><div class="field"><label>Tilpums, tonnas</label><input name="volumeTons" type="number" min="0.1" step="0.1" required></div><div class="field"><label>Vārīšanas datums</label><input name="brewDate" type="date" value="${today()}" required></div><div class="field"><label>Kārtas numurs gadā</label><input name="sequence" type="number" min="1" max="999" value="${nextSequence}" required></div><div class="field"><label>Fermentācijas tvertne</label><select name="fermenterNumber" required><option value="">Izvēlies tīru tvertni</option>${FERMENTERS.filter((item) => item.type === "fermenter").map((item) => { const occupied=vesselIsOccupied(item.number); const ready=vesselIsReady(item.number); return `<option value="${item.number}" ${String(item.number) === String(tank) ? "selected" : ""} ${occupied || !ready ? "disabled" : ""}>${item.name} · max ${item.capacityTons} t${occupied ? " — aizņemta" : !ready ? " — netīra" : " — tīra"}</option>`; }).join("")}</select></div><hr><h2 class="full">Procesa sliekšņi</h2><div class="field"><label>Sākotnējais blīvums (OG)</label><input name="ogTarget" inputmode="numeric" placeholder="1056" required></div><div class="field"><label>Gala blīvums (FG)</label><input name="fgTarget" inputmode="numeric" placeholder="1012" required></div><div class="field"><label>Vārstu aizgriezt pie</label><input name="spundGravity" inputmode="numeric" placeholder="1026" required></div><div class="field"><label>Dzesēt uz 0 °C pie</label><input name="coolingGravity" inputmode="numeric" placeholder="1018" required></div><label class="check full"><input name="hasDryHop" type="checkbox"><span>Šim alum ir Dry Hop</span></label><div class="field" id="dry-hop-field" hidden><label>Dry Hop 1 pie blīvuma</label><input name="dryHopGravity" inputmode="numeric" placeholder="1022"></div><label class="check full"><input name="hasDryHop2" type="checkbox"><span>Šim alum ir otrs Dry Hop</span></label><div class="field" id="dry-hop-2-field" hidden><label>Dry Hop 2 pie blīvuma</label><input name="dryHop2Gravity" inputmode="numeric" placeholder="1018"></div><div class="field"><label>Pildīšanas dienas CO₂ mērķis, vol</label><input name="co2Target" type="number" min="1" max="4" step="0.1" value="2.4" required><small>Receptes mērķis, piem., 2.1–2.6 vol. Tiks saglabāts šai partijai un alus profilam.</small></div><div class="form-error full" id="form-error"></div><button class="primary full" type="submit">Izveidot partiju</button></form></main>`, "Jauna partija");
+  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Atpakaļ</button><section class="page-heading"><div><p class="eyebrow">Jauna fermentācija</p><h1>Izveidot partiju</h1></div></section><form id="batch-form" class="form-card"><div class="field full"><label>Alus nosaukums</label><input name="beerName" list="beer-types" required autocomplete="off"><datalist id="beer-types">${beerOptions}</datalist><small>Esošam nosaukumam tiks izmantoti saglabātie sliekšņi.</small></div><div class="field"><label>Tilpums, tonnas</label><input name="volumeTons" type="number" min="0.1" step="0.1" required></div><div class="field"><label>Vārīšanas datums</label><input name="brewDate" type="date" value="${date}" min="2000-01-01" max="${date}" required><small>Norādi faktisko vārīšanas datumu, arī ievadot vēlāk.</small></div><div class="field"><label>Kārtas numurs gadā</label><input name="sequence" type="number" min="1" max="999" value="${nextSequence}" required></div><div class="field"><label>Fermentācijas tvertne</label><select name="fermenterNumber" required><option value="">Izvēlies tīru tvertni</option>${FERMENTERS.filter((item) => item.type === "fermenter").map((item) => { const occupied=vesselIsOccupied(item.number); const ready=vesselIsReady(item.number); return `<option value="${item.number}" ${String(item.number) === String(tank) ? "selected" : ""} ${occupied || !ready ? "disabled" : ""}>${item.name} · max ${item.capacityTons} t${occupied ? " — aizņemta" : !ready ? " — netīra" : " — tīra"}</option>`; }).join("")}</select></div><hr><h2 class="full">Procesa sliekšņi</h2><div class="field"><label>Sākotnējais blīvums (OG)</label><input name="ogTarget" inputmode="numeric" placeholder="1056" required></div><div class="field"><label>Gala blīvums (FG)</label><input name="fgTarget" inputmode="numeric" placeholder="1012" required></div><div class="field"><label>Vārstu aizgriezt pie</label><input name="spundGravity" inputmode="numeric" placeholder="1026" required></div><div class="field"><label>Dzesēt uz 0 °C pie</label><input name="coolingGravity" inputmode="numeric" placeholder="1018" required></div><label class="check full"><input name="hasDryHop" type="checkbox"><span>Šim alum ir Dry Hop</span></label><div class="field" id="dry-hop-field" hidden><label>Dry Hop 1 pie blīvuma</label><input name="dryHopGravity" inputmode="numeric" placeholder="1022"></div><label class="check full"><input name="hasDryHop2" type="checkbox"><span>Šim alum ir otrs Dry Hop</span></label><div class="field" id="dry-hop-2-field" hidden><label>Dry Hop 2 pie blīvuma</label><input name="dryHop2Gravity" inputmode="numeric" placeholder="1018"></div><div class="field"><label>Pildīšanas dienas CO₂ mērķis, vol</label><input name="co2Target" type="number" min="1" max="4" step="0.1" value="2.4" required><small>Receptes mērķis, piem., 2.1–2.6 vol. Tiks saglabāts šai partijai un alus profilam.</small></div><div class="form-error full" id="form-error"></div><button class="primary full" type="submit">Izveidot partiju</button></form></main>`, "Jauna partija");
   const checkbox = document.querySelector('[name="hasDryHop"]');
   const secondDryHopCheckbox = document.querySelector('[name="hasDryHop2"]');
   const beerInput = document.querySelector('[name="beerName"]');
+  const brewDateInput = formField("brewDate");
+  const sequenceInput = formField("sequence");
+  let sequenceEdited = false;
+  sequenceInput.addEventListener("input", () => { sequenceEdited = sequenceInput.value !== ""; });
+  brewDateInput.addEventListener("change", () => {
+    if (!brewDateInput.value || !brewDateInput.validity.valid || sequenceEdited) return;
+    sequenceInput.value = nextBatchSequence(state.batches, batchYearForDate(brewDateInput.value, date));
+  });
+  function formField(name) { return document.getElementById("batch-form").elements.namedItem(name); }
   checkbox.addEventListener("change", () => {
     document.querySelector("#dry-hop-field").hidden = !checkbox.checked;
     if (!checkbox.checked) { secondDryHopCheckbox.checked = false; }
@@ -669,13 +675,14 @@ async function submitBatch(form) {
   try {
     if (isSupabaseConfigured && !navigator.onLine) throw new Error("Jaunu partiju var sākt tikai tiešsaistē, lai pārbaudītu tvertnes tīrību.");
     const data = Object.fromEntries(new FormData(form));
-    const year = Number(data.brewDate.slice(0, 4));
+    const year = batchYearForDate(data.brewDate, today());
     const sequence = Number(data.sequence);
     const fermenterNumber = Number(data.fermenterNumber);
     const vessel = getFermenter(fermenterNumber);
     if (!vessel || vessel.type !== "fermenter") throw new Error("Izvēlies fermentācijas tvertni no 1 līdz 12.");
     if (Number(data.volumeTons) > vessel.capacityTons) throw new Error(`${vessel.name} maksimālā ietilpība ir ${vessel.capacityTons} t.`);
     const batchNumber = formatBatchNumber(year, sequence, fermenterNumber);
+    if (state.batches.some((batch) => Number(batch.year) === year && Number(batch.sequence) === sequence)) throw new Error(`Kārtas numurs ${sequence} jau ir izmantots ${year}. gadā.`);
     if (state.batches.some((batch) => batch.batchNumber === batchNumber)) throw new Error(`Partija ${batchNumber} jau eksistē.`);
     if (vesselIsOccupied(fermenterNumber)) throw new Error(`Tvertne ${fermenterNumber} jau ir aizņemta.`);
     if (!vesselIsReady(fermenterNumber)) throw new Error(`Tvertne ${fermenterNumber} nav tīra un gatava jaunam alum.`);
@@ -697,7 +704,7 @@ function batchDetail() {
   const beer = { ...rawBeer, name: escapeHtml(rawBeer?.name || "Nezināms alus") };
   const recommendation = getRecommendedAction(batch);
   const stats = calculateHistoryStats(state.batches, batch.beerTypeId);
-  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><div class="field full"><label>Saistītā fermentācijas darbība</label><select name="actionType"><option value="">Nav — tikai mērījums</option><option value="spund">Aizgriezts vārsts</option>${batch.hasDryHop ? `<option value="dry_hop">Pievienots Dry Hop 1</option>` : ""}${batch.dryHop2Gravity != null ? `<option value="dry_hop_2">Pievienots Dry Hop 2</option>` : ""}<option value="cool">Iestatīta dzesēšana uz 0 °C</option></select></div><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
+  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required><small>Norādi, kad mērījums veikts. Darbs nav obligāts.</small></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><div class="field full"><label>Saistītā fermentācijas darbība</label><select name="actionType"><option value="">Nav — tikai mērījums</option><option value="spund">Aizgriezts vārsts</option>${batch.hasDryHop ? `<option value="dry_hop">Pievienots Dry Hop 1</option>` : ""}${batch.dryHop2Gravity != null ? `<option value="dry_hop_2">Pievienots Dry Hop 2</option>` : ""}<option value="cool">Iestatīta dzesēšana uz 0 °C</option></select></div><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
   const batchHero = app.querySelector(".batch-hero > div");
   if (batchHero) {
     const started = batchHero.querySelector("p");
@@ -772,14 +779,6 @@ function anomalyDetails(item) {
   return `<details class="warning-details"><summary class="warning-badge" aria-label="Atvērt ${item.warningCodes.length} mērījuma brīdinājumus">${icon("TriangleAlert", 14)} ${item.warningCodes.length}</summary><ul>${details}</ul>${reason}</details>`;
 }
 
-function measurementContext(batch, measuredAt) {
-  const sorted = [...batch.measurements].sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt));
-  return {
-    previous: sorted.filter((item) => new Date(item.measuredAt) <= new Date(measuredAt)).at(-1) || null,
-    latest: sorted.at(-1) || null,
-  };
-}
-
 function validatedMeasurementDraft(data, measuredAt, actionType = null) {
   if (Number(data.ph) > 14 && Number(data.ph) <= 140) throw new Error(`pH ${data.ph} nav derīgs. Vai domāji ${(Number(data.ph) / 10).toFixed(1)}? Izlabo vērtību pirms saglabāšanas.`);
   return {
@@ -814,16 +813,22 @@ function confirmMeasurementWarnings(warnings, previous) {
 async function submitMeasurement(form) {
   try {
     const data = Object.fromEntries(new FormData(form));
-    const batch = state.batches.find((item) => item.id === selectedBatchId);
+    let batch = state.batches.find((item) => item.id === selectedBatchId);
     const measuredAt = new Date(data.measuredAt).toISOString();
+    if (data.actionType) {
+      if (!await ensureAcceptedWork(batch.id, data.actionType)) return;
+      batch = state.batches.find((item) => item.id === selectedBatchId);
+    }
     const { previous, latest } = measurementContext(batch, measuredAt);
     const draft = validatedMeasurementDraft(data, measuredAt, data.actionType || null);
     const warnings = detectMeasurementWarnings(draft, previous, batch.measurements, { latest });
     const override = await confirmMeasurementWarnings(warnings, previous);
     if (warnings.length && !override) return;
-    if (!await ensureAcceptedWork(selectedBatchId, data.actionType || "measure")) return;
+    let workFields = measurementWorkFields(state.workItems, batch.id, measuredAt);
     let processActionId = null;
     if (data.actionType) {
+      const item = acceptedWorkItem(batch.id, data.actionType);
+      workFields = { workItemId: item.id, workItemVersion: item.version };
       const previousAction = batch.actions.find((item) => item.type === data.actionType);
       const action = { id: previousAction?.id || crypto.randomUUID(), version: previousAction?.version || 0, type: data.actionType, performedAt: measuredAt, gravity: draft.gravity, ph: draft.ph, temperature: draft.temperature, pressure: draft.pressure, note: data.note.trim(), operatorId: currentOperator().id };
       batch.actions = batch.actions.filter((item) => item.type !== data.actionType);
@@ -832,12 +837,11 @@ async function submitMeasurement(form) {
       if (data.actionType === ACTION_TYPES.COOL) batch.status = BATCH_STATUS.COOLING;
       processActionId = action.id;
     }
-    const measurement = { id: crypto.randomUUID(), version: 0, ...draft, note: data.note.trim(), operatorId: currentOperator().id, processActionId, warningCodes: warnings.map((item) => item.code), warningDetails: warnings, anomalyConfirmedAt: override?.confirmedAt || null, anomalyReason: override?.reason || null, anomalyBaselineId: previous?.id || null };
-    batch.measurements.push(measurement);
-    const workItem=acceptedWorkItem(batch.id,data.actionType || "measure");
+    const measurement = { id: crypto.randomUUID(), version: 0, ...draft, createdAt: new Date().toISOString(), note: data.note.trim(), operatorId: currentOperator().id, processActionId, warningCodes: warnings.map((item) => item.code), warningDetails: warnings, anomalyConfirmedAt: override?.confirmedAt || null, anomalyReason: override?.reason || null, anomalyBaselineId: previous?.id || null };
+    batch.measurements = sortMeasurements([...batch.measurements, measurement]);
     if (data.actionType) {
-      if (!await saveAndSync({ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: processActionId, measurementId: measurement.id, workItemId:workItem.id, workItemVersion:workItem.version })) return;
-    } else if (!await saveAndSync({ entity: "measurement", operation: "create", entityId: measurement.id, workItemId:workItem.id, workItemVersion:workItem.version })) return;
+      if (!await saveAndSync({ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: processActionId, measurementId: measurement.id, ...workFields })) return;
+    } else if (!await saveAndSync({ entity: "measurement", operation: "create", entityId: measurement.id, ...workFields })) return;
     render();
   } catch (error) { document.querySelector("#measurement-error").textContent = error.message; }
 }
