@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { averageCurve, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
+import { averageCurve, carbonationAdjustment, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
 
 const batch = (id, measurements, extra = {}) => ({ id, brewDate: "2026-11-01", fgTarget: 1012, co2Target: 2.4, hasDryHop: false, measurements, ...extra });
 const measurement = (day, gravity, extra = {}) => ({ measuredAt: `2026-11-${String(day + 1).padStart(2, "0")}T08:00:00Z`, gravity, ph: 4.4, temperature: 17, pressure: .7, ...extra });
@@ -61,5 +61,43 @@ describe("fermentation analysis", () => {
     expect(sql).toContain("co2_measurement_method");
     expect(sql).toContain("hardware_limit > 2");
     expect(sql).not.toMatch(/recommended_pressure|pressure_setpoint/i);
+  });
+});
+
+describe("overcarbonation analysis", () => {
+  const reading = (day, extra = {}) => measurement(day, 1007, {
+    co2Vol: 2.9, co2MeasurementMethod: "Test meter", temperature: 0.6, pressure: 0.5, ...extra
+  });
+
+  it("uses the measured 2.9 vol at 0.6 °C against the 2.4 vol target", () => {
+    const result = carbonationAdjustment(batch("test", [reading(1)]), { altitudeMeters: 15 });
+    expect(result).toMatchObject({ actual: 2.9, target: 2.4, difference: 0.5,
+      temperature: 0.6, pressure: 0.5, pressureRelation: "below", outOfDate: false, hasMethod: true });
+    expect(result.reference.toFixed(2)).toBe("0.54");
+    expect(result.setpoint).toBeUndefined();
+    expect(result.duration).toBeUndefined();
+  });
+
+  it("distinguishes above-target headspace pressure and missing pressure", () => {
+    expect(carbonationAdjustment(batch("test", [reading(1, { pressure: 0.8 })])).pressureRelation).toBe("above");
+    const missing = carbonationAdjustment(batch("test", [reading(1, { pressure: null, temperature: null })]));
+    expect(missing).toMatchObject({ difference: 0.5, pressureRelation: null, reference: null });
+    expect(carbonationAdjustment(batch("test", [reading(1, { temperature: 30 })])).reference).toBeNull();
+  });
+
+  it("does not mix measurements across rows or treat an unverified reading as current", () => {
+    const previous = reading(1, { co2MeasurementMethod: null });
+    const newTempOnly = reading(2, { co2Vol: null, temperature: 0.4, pressure: 0.6 });
+    expect(carbonationAdjustment(batch("test", [newTempOnly, previous]))).toMatchObject({
+      measured: previous, temperature: 0.6, pressure: 0.5, outOfDate: true, hasMethod: false,
+    });
+  });
+
+  it("does not keep reporting an old excess when CO₂ was measured again at the target", () => {
+    const old = reading(1);
+    const current = reading(2, { co2Vol: 2.4 });
+    expect(carbonationAdjustment(batch("test", [old, current]))).toMatchObject({ measured: current, difference: 0 });
+    expect(carbonationAdjustment(batch("test", [old, reading(2, { co2Vol: 0 })])).actual).toBe(0);
+    expect(carbonationAdjustment(batch("test", [reading(1, { co2Vol: "" })]))).toBeNull();
   });
 });

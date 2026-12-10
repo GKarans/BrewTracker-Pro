@@ -4,7 +4,7 @@ import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWo
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 import { deleteMeasurement, fetchRemoteState, importBeerSmithHistory, syncEvent } from "./sync.js";
-import { ANALYSIS_METRICS, averageCurve, carbonationReadiness, comparableBatches, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "./analytics.js";
+import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationReadiness, comparableBatches, fermentationMetrics, seriesForBatch } from "./analytics.js";
 import { parseBeerSmithUpload } from "./beersmith-import.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
@@ -1247,9 +1247,51 @@ function automaticCarbonationConfig(batch) {
 function carbonationAdvisor(batch) {
   const config = automaticCarbonationConfig(batch);
   const readiness = carbonationReadiness(batch, config);
+  const adjustment = carbonationAdjustment(batch, config);
+  const overcarbonated = adjustment?.difference > 0;
+  const target = Number(batch.co2Target);
+  const hasTarget = batch.co2Target != null && Number.isFinite(target) && target > 0;
+  const reference = readiness.equilibriumGaugeBar;
   const blockers = readiness.blockers.map((blocker) => `<li>${escapeHtml(blocker)}</li>`).join("");
-  const diagnostic = readiness.ready ? `<p><strong>CO₂ starpība:</strong> ${readiness.co2Deficit.toFixed(2)} vol · <strong>Atlikušais blīvums līdz apstiprinātam FG:</strong> ${readiness.residualGravityPoints} punkti. Tie ir procesa rādītāji, nevis spiediena iestatījums.</p>` : "";
-  return `<section class="panel carbonation-advisor"><div class="panel-title"><div><p class="eyebrow">Karbonizācijas palīgs</p><h2>Karbonizācijas padomdevējs</h2></div><span class="analysis-status">${readiness.ready ? "Automātiskie dati gatavi" : "Trūkst mērījuma"}</span></div><p>Partijas mērķis un tvertnes parametri tiek paņemti automātiski. Vienīgais, kas jāievada rūgšanas laikā, ir reālie mērījumi (ieskaitot CO₂ ar norādītu metodi).</p><div class="carbonation-ready"><strong>Automātiski izmantotie dati</strong><p>FG mērķis: ${batch.fgTarget ?? "—"} · Alus tvertnē: ${Math.round(config.beerVolumeLiters)} l · Galvas telpa: ${Math.round(config.headspaceLiters)} l · robežas: 2.00 bar · augstums: 15 m · manometrs (gauge).</p>${batch.hasDryHop ? `<p>Dry Hop ir šīs receptes daļa: aprēķinu interpretē ar hop-creep rezervi.</p>` : ""}</div>${readiness.ready ? `<div class="carbonation-ready"><strong>Manuālai pārbaudei pieejamā augšējā robeža: ${readiness.ceiling.toFixed(2)} bar (gauge)</strong>${diagnostic}</div>` : `<div class="carbonation-blockers"><strong>Lai parādītu spiediena atsauci, vēl vajag:</strong><ul>${blockers}</ul></div>`}</section>`;
+  return `<section class="panel carbonation-advisor">
+    <div class="panel-title"><div><p class="eyebrow">Karbonizācijas palīgs</p><h2>Karbonizācijas padomdevējs</h2></div></div>
+    ${hasTarget ? `<div class="carbonation-target-summary"><strong>Pildīšanas CO₂ mērķis: ${formatCarbonationNumber(target, 1)} vol</strong></div>` : ""}
+    ${overcarbonated ? overcarbonationCard(batch, adjustment) :
+      readiness.ready && reference != null && reference > 0
+        ? `<div class="carbonation-equilibrium ${reference > readiness.ceiling ? "over-limit" : ""}"><strong>CO₂ līdzsvara atsauce pie ${formatCarbonationNumber(readiness.latest.temperature, 1)} °C: ${formatCarbonationNumber(reference, 2)} bar(g)</strong><span>Aprēķins pie stabilas temperatūras un tīra CO₂ virs alus. Nav regulatora iestatījums. Pildīšanas gatavību apstiprini ar izšķīdušā CO₂ mērījumu.</span></div>`
+        : readiness.ready ? `<p>Temperatūra vai CO₂ mērķis ir ārpus spiediena atsauces aprēķina diapazona.</p>`
+        : `<div class="carbonation-blockers"><strong>Lai parādītu pilnu atsauci, vēl vajag:</strong><ul>${blockers}</ul></div>`}
+    <details class="carbonation-assumptions"><summary>Aprēķina dati un pieņēmumi</summary><p>Receptes FG mērķis: ${batch.fgTarget ?? "—"} (nav apstiprināts gala blīvums). Aptuvenais alus tilpums: ${Math.round(config.beerVolumeLiters)} l; galvas telpa: ${Math.round(config.headspaceLiters)} l. Atsauce aprēķināta 15 m augstumam. Lietotnes 2 bar robeža neaizstāj konkrētās tvertnes un aprīkojuma darba robežas.</p></details>
+  </section>`;
+}
+
+function formatCarbonationNumber(value, decimals) {
+  return Number(value).toLocaleString("lv-LV", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+function overcarbonationCard(batch, data) {
+  const { actual, target, difference, temperature, pressure, reference, hasMethod, outOfDate, measured, pressureRelation } = data;
+  const number = formatCarbonationNumber;
+  const formattedPressure = pressure == null ? "nav reģistrēts" : `${number(pressure, 2)} bar(g)`;
+  const completed = batch.status === BATCH_STATUS.FINISHED;
+  const currentVessel = !completed && !batch.fermenterReleasedAt;
+  let next;
+  if (!currentVessel) next = "Šis ir vēsturisks vai no fermentācijas tvertnes pārvietotas partijas mērījums. Pirms jebkādas korekcijas pārbaudi mērījumus tajā tvertnē, kur alus atrodas tagad.";
+  else if (!hasMethod || outOfDate) next = "Pirms regulēšanas atkārtoti izmēri izšķīdušo CO₂, alus temperatūru un galvas telpas spiedienu vienlaikus. Norādi arī CO₂ mērīšanas metodi.";
+  else if (reference != null && reference >= 2) next = "Aprēķinātā atsauce sasniedz vai pārsniedz lietotnes robežu. Neizmanto to kā darba spiedienu; pārbaudi aprīkojuma dokumentāciju un brūža procedūru.";
+  else if (reference == null || pressure == null) next = "No šiem datiem nevar izvērtēt regulēšanu. Pārbaudi alus temperatūru un nolasi galvas telpas manometru; neizmanto zemāk novietota šķidruma manometra rādījumu.";
+  else if (pressureRelation === "above") next = "Ja galvas telpas spiediens tiešām ir virs atsauces, pēc brūža procedūras to kontrolēti samazini līdz mērķa līdzsvara spiedienam, izmantojot šim nolūkam paredzēto pretspiediena vārstu. Neizmanto avārijas drošības vārstu regulēšanai.";
+  else next = "Nolasītais spiediens jau ir pie mērķa atsauces vai zem tās. Šī mērījuma dēļ vien spiedienu vēl vairāk nesamazini. Saglabā stabilu temperatūru un atkārtoti izmēri izšķīdušo CO₂.";
+  const stamp = new Intl.DateTimeFormat("lv-LV", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Riga" }).format(new Date(measured.measuredAt));
+  return `<div class="carbonation-equilibrium co2-excess">
+    <strong>${outOfDate || !hasMethod || !currentVessel ? "Iepriekšējais vai neapstiprināts CO₂ pārsniegums" : "Pārgāzēts alus"}: +${number(difference, 1)} vol</strong>
+    <p>${number(actual, 1)} vol izmērīts · ${number(target, 1)} vol mērķis${temperature == null ? "" : ` · ${number(temperature, 1)} °C`}</p>
+    <span>${escapeHtml(stamp)} · ${hasMethod ? escapeHtml(measured.co2MeasurementMethod) : "mērīšanas metode nav norādīta"} · reģistrētais spiediens: ${formattedPressure}</span>
+    ${reference == null ? "" : `<p><b>Mērķa līdzsvara atsauce: ${number(reference, 2)} bar(g).</b> Pie šīs temperatūras un tīra CO₂ galvas telpā. Tā nav nolasītā vērtība vai automātiska vārsta komanda.</p>`}
+    <p><b>Nākamais solis:</b> ${next}</p>
+    <p><b>Kad beigt:</b> kad atkārtots izšķīdušā CO₂ mērījums ir pie mērķa un rādījums stabils. Spiediens vien to nepierāda. No viena mērījuma nevar aprēķināt, cik ilgi alus atgāzēsies.</p>
+    <span>Manometrs tikai rāda spiedienu. Ja nepieciešama CO₂ novadīšana, ievēro brūža procedūru, tvertnes darba robežas un drošu CO₂ novadīšanu.</span>
+  </div>`;
 }
 
 function analyticsPage() {
@@ -1270,20 +1312,7 @@ function analyticsPage() {
   // still valuable for comparing fermentation behaviour.
   const all = baseCompleted;
   const visible = selected.active ? [selected.active] : all.slice(-5);
-  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās 5 pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni. Tukši vēsturiskie lauki netiek izgudroti. Kontroles diapazons parādās no 5 partiju parauga; mazākam paraugam rādām vidējo bez “normas” apgalvojuma.</p></section>${carbonationAdvisor(latest)}</main>`, "Alus analīze");
-  const advisorData = carbonationReadiness(latest, automaticCarbonationConfig(latest));
-  const advisor = app.querySelector(".carbonation-advisor");
-  const co2Target = Number(latest.co2Target);
-  if (advisor && Number.isFinite(co2Target)) {
-    advisor.querySelector(".panel-title")?.insertAdjacentHTML("afterend", `<div class="carbonation-target-summary"><strong>Pildīšanas dienas CO₂ mērķis: ${co2Target.toFixed(1)} vol</strong><span>Katram temperatūras mērījumam redzēsi atbilstošu līdzsvara manometra atsauci. Tā ir kontroles atsauce, nevis automātiska vārsta komanda.</span></div>`);
-    if (advisorData.ready && advisorData.equilibriumGaugeBar != null) {
-      const withinLimit = advisorData.ceiling == null || advisorData.equilibriumGaugeBar <= advisorData.ceiling;
-      const temperature = Number(advisorData.latest.temperature).toFixed(1);
-      const coldReference = pureCo2EquilibriumGaugeBar(0.5, co2Target, automaticCarbonationConfig(latest).altitudeMeters);
-      const reference = `<div class="carbonation-equilibrium ${withinLimit ? "" : "over-limit"}"><strong>${withinLimit ? `Pie ${temperature} °C manometram līdzsvarā jābūt ${advisorData.equilibriumGaugeBar.toFixed(2)} bar (gauge)` : `Atsauce ${advisorData.equilibriumGaugeBar.toFixed(2)} bar pārsniedz ievadīto drošo robežu`}</strong><span>Tas atbilst ${co2Target.toFixed(1)} vol mērķim, ja temperatūra ir stabila un galvas telpā ir tīrs CO₂.</span>${coldReference == null ? "" : `<strong class="cold-reference">Pie 0.5 °C tā paša ${co2Target.toFixed(1)} vol mērķa atsauce ir ${coldReference.toFixed(2)} bar (gauge).</strong>`}<span>Ja tvertne ir slēgta un dzesējas bez ārēja CO₂ pievada, spiediens parasti krīt, jo CO₂ vairāk izšķīst alum — dzesēšana pati par sevi CO₂ nepievieno. Ja dzesēšanas laikā spiedienu uztur iepriekšējā siltā iestatījumā ar ārēju CO₂, pastāv pārgāzēšanas risks. Tāpēc spiedienu salīdzini ar šīs temperatūras atsauci un pārbaudi ar reālu CO₂ mērījumu pirms pildīšanas.</span></div>`;
-      advisor.querySelector(".carbonation-ready")?.insertAdjacentHTML("afterbegin", reference);
-    }
-  }
+  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās 5 pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${carbonationAdvisor(latest)}${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni. Tukši vēsturiskie lauki netiek izgudroti. Kontroles diapazons parādās no 5 partiju parauga; mazākam paraugam rādām vidējo bez “normas” apgalvojuma.</p></section></main>`, "Alus analīze");
 }
 
 function historyPage() {

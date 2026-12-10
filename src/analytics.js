@@ -153,3 +153,29 @@ export function carbonationReadiness(batch, configuration = {}) {
   const equilibriumGaugeBar = pureCo2EquilibriumGaugeBar(latest?.temperature, batch.co2Target, configuration.altitudeMeters);
   return { latest, blockers, ceiling: Number.isFinite(ceiling) ? ceiling : null, ready: blockers.length === 0, co2Deficit, residualGravityPoints, equilibriumGaugeBar };
 }
+
+// Compare the measured dissolved CO₂ to the recipe, independently of FG or
+// whether a later row happens to omit CO₂. Never infer dissolved CO₂ from
+// tank pressure, and don't predict gas transfer time from an equilibrium curve.
+export function carbonationAdjustment(batch, { altitudeMeters = 0 } = {}) {
+  const numeric = (value) => value != null && String(value).trim() !== "" && Number.isFinite(Number(value));
+  const rows = [...(batch.measurements || [])]
+    .filter((row) => row && Number.isFinite(Date.parse(row.measuredAt)))
+    .sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt)
+      || (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+  const measured = rows.findLast((row) => numeric(row.co2Vol) && Number(row.co2Vol) >= 0 && Number(row.co2Vol) <= 5);
+  if (!measured || !numeric(batch.co2Target) || Number(batch.co2Target) <= 0) return null;
+  const target = Number(batch.co2Target);
+  const actual = Number(measured.co2Vol);
+  const difference = Number((actual - target).toFixed(2));
+  const temperature = numeric(measured.temperature) ? Number(measured.temperature) : null;
+  const pressure = numeric(measured.pressure) && Number(measured.pressure) >= 0 ? Number(measured.pressure) : null;
+  const outOfDate = rows.at(-1) !== measured;
+  const hasMethod = Boolean(measured.co2MeasurementMethod?.trim());
+  const rawReference = temperature == null ? null : pureCo2EquilibriumGaugeBar(temperature, target, altitudeMeters);
+  const reference = rawReference != null && rawReference > 0 ? rawReference : null;
+  const pressureRelation = pressure === null || reference === null ? null
+    : Math.round(pressure * 100) < Math.round(reference * 100) ? "below"
+    : Math.round(pressure * 100) > Math.round(reference * 100) ? "above" : "at";
+  return { measured, actual, target, difference, temperature, pressure, reference, pressureRelation, outOfDate, hasMethod };
+}
