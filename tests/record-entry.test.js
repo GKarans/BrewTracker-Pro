@@ -35,7 +35,9 @@ describe("manual brewery records", () => {
     const batches = [{ year: 2026, sequence: 99 }, { year: 2025, sequence: 111 }];
     expect(nextBatchSequence(batches, batchYearForDate("2026-12-09", today))).toBe(100);
     expect(nextBatchSequence(batches, batchYearForDate("2025-12-31", today))).toBe(112);
-    expect(formatBatchNumber(2026, 100, 4)).toBe("261004");
+    expect(formatBatchNumber(2026, 100, 7)).toBe("261007");
+    const newYear = batchYearForDate("2027-01-01", "2027-01-01");
+    expect(formatBatchNumber(newYear, nextBatchSequence(batches, newYear), 1)).toBe("27011");
     expect(() => batchYearForDate("2026-12-11", today)).toThrow();
     expect(() => batchYearForDate("2026-02-29", today)).toThrow();
   });

@@ -641,19 +641,41 @@ function newBatchForm(tank = "") {
   const date = today();
   const nextSequence = nextBatchSequence(state.batches, batchYearForDate(date, date));
   const beerOptions = state.beerTypes.map((beer) => `<option value="${escapeHtml(beer.name)}">`).join("");
-  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Atpakaļ</button><section class="page-heading"><div><p class="eyebrow">Jauna fermentācija</p><h1>Izveidot partiju</h1></div></section><form id="batch-form" class="form-card"><div class="field full"><label>Alus nosaukums</label><input name="beerName" list="beer-types" required autocomplete="off"><datalist id="beer-types">${beerOptions}</datalist><small>Esošam nosaukumam tiks izmantoti saglabātie sliekšņi.</small></div><div class="field"><label>Tilpums, tonnas</label><input name="volumeTons" type="number" min="0.1" step="0.1" required></div><div class="field"><label>Vārīšanas datums</label><input name="brewDate" type="date" value="${date}" min="2000-01-01" max="${date}" required><small>Norādi faktisko vārīšanas datumu, arī ievadot vēlāk.</small></div><div class="field"><label>Kārtas numurs gadā</label><input name="sequence" type="number" min="1" max="999" value="${nextSequence}" required></div><div class="field"><label>Fermentācijas tvertne</label><select name="fermenterNumber" required><option value="">Izvēlies tīru tvertni</option>${FERMENTERS.filter((item) => item.type === "fermenter").map((item) => { const occupied=vesselIsOccupied(item.number); const ready=vesselIsReady(item.number); return `<option value="${item.number}" ${String(item.number) === String(tank) ? "selected" : ""} ${occupied || !ready ? "disabled" : ""}>${item.name} · max ${item.capacityTons} t${occupied ? " — aizņemta" : !ready ? " — netīra" : " — tīra"}</option>`; }).join("")}</select></div><hr><h2 class="full">Procesa sliekšņi</h2><div class="field"><label>Sākotnējais blīvums (OG)</label><input name="ogTarget" inputmode="numeric" placeholder="1056" required></div><div class="field"><label>Gala blīvums (FG)</label><input name="fgTarget" inputmode="numeric" placeholder="1012" required></div><div class="field"><label>Vārstu aizgriezt pie</label><input name="spundGravity" inputmode="numeric" placeholder="1026" required></div><div class="field"><label>Dzesēt uz 0 °C pie</label><input name="coolingGravity" inputmode="numeric" placeholder="1018" required></div><label class="check full"><input name="hasDryHop" type="checkbox"><span>Šim alum ir Dry Hop</span></label><div class="field" id="dry-hop-field" hidden><label>Dry Hop 1 pie blīvuma</label><input name="dryHopGravity" inputmode="numeric" placeholder="1022"></div><label class="check full"><input name="hasDryHop2" type="checkbox"><span>Šim alum ir otrs Dry Hop</span></label><div class="field" id="dry-hop-2-field" hidden><label>Dry Hop 2 pie blīvuma</label><input name="dryHop2Gravity" inputmode="numeric" placeholder="1018"></div><div class="field"><label>Pildīšanas dienas CO₂ mērķis, vol</label><input name="co2Target" type="number" min="1" max="4" step="0.1" value="2.4" required><small>Receptes mērķis, piem., 2.1–2.6 vol. Tiks saglabāts šai partijai un alus profilam.</small></div><div class="form-error full" id="form-error"></div><button class="primary full" type="submit">Izveidot partiju</button></form></main>`, "Jauna partija");
+  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Atpakaļ</button><section class="page-heading"><div><p class="eyebrow">Jauna fermentācija</p><h1>Izveidot partiju</h1></div></section><form id="batch-form" class="form-card"><div class="field full"><label>Alus nosaukums</label><input name="beerName" list="beer-types" required autocomplete="off"><datalist id="beer-types">${beerOptions}</datalist><small>Esošam nosaukumam tiks izmantoti saglabātie sliekšņi.</small></div><div class="field"><label>Tilpums, tonnas</label><input name="volumeTons" type="number" min="0.1" step="0.1" required></div><div class="field"><label>Vārīšanas datums</label><input name="brewDate" type="date" value="${date}" min="2000-01-01" max="${date}" required><small>Norādi faktisko vārīšanas datumu, arī ievadot vēlāk.</small></div><div class="field"><label>Kārtas numurs gadā</label><input name="sequence" type="number" min="1" max="999" value="${nextSequence}" required><button type="button" class="text-button sequence-reset" id="reset-batch-sequence">Atiestatīt kārtas numuru</button><small id="batch-number-preview" aria-live="polite"></small></div><div class="field"><label>Fermentācijas tvertne</label><select name="fermenterNumber" required><option value="">Izvēlies tīru tvertni</option>${FERMENTERS.filter((item) => item.type === "fermenter").map((item) => { const occupied=vesselIsOccupied(item.number); const ready=vesselIsReady(item.number); return `<option value="${item.number}" ${String(item.number) === String(tank) ? "selected" : ""} ${occupied || !ready ? "disabled" : ""}>${item.name} · max ${item.capacityTons} t${occupied ? " — aizņemta" : !ready ? " — netīra" : " — tīra"}</option>`; }).join("")}</select></div><hr><h2 class="full">Procesa sliekšņi</h2><div class="field"><label>Sākotnējais blīvums (OG)</label><input name="ogTarget" inputmode="numeric" placeholder="1056" required></div><div class="field"><label>Gala blīvums (FG)</label><input name="fgTarget" inputmode="numeric" placeholder="1012" required></div><div class="field"><label>Vārstu aizgriezt pie</label><input name="spundGravity" inputmode="numeric" placeholder="1026" required></div><div class="field"><label>Dzesēt uz 0 °C pie</label><input name="coolingGravity" inputmode="numeric" placeholder="1018" required></div><label class="check full"><input name="hasDryHop" type="checkbox"><span>Šim alum ir Dry Hop</span></label><div class="field" id="dry-hop-field" hidden><label>Dry Hop 1 pie blīvuma</label><input name="dryHopGravity" inputmode="numeric" placeholder="1022"></div><label class="check full"><input name="hasDryHop2" type="checkbox"><span>Šim alum ir otrs Dry Hop</span></label><div class="field" id="dry-hop-2-field" hidden><label>Dry Hop 2 pie blīvuma</label><input name="dryHop2Gravity" inputmode="numeric" placeholder="1018"></div><div class="field"><label>Pildīšanas dienas CO₂ mērķis, vol</label><input name="co2Target" type="number" min="1" max="4" step="0.1" value="2.4" required><small>Receptes mērķis, piem., 2.1–2.6 vol. Tiks saglabāts šai partijai un alus profilam.</small></div><div class="form-error full" id="form-error"></div><button class="primary full" type="submit">Izveidot partiju</button></form></main>`, "Jauna partija");
   const checkbox = document.querySelector('[name="hasDryHop"]');
   const secondDryHopCheckbox = document.querySelector('[name="hasDryHop2"]');
   const beerInput = document.querySelector('[name="beerName"]');
-  const brewDateInput = formField("brewDate");
-  const sequenceInput = formField("sequence");
+  const batchForm = document.getElementById("batch-form");
+  const brewDateInput = batchForm.elements.namedItem("brewDate");
+  const sequenceInput = batchForm.elements.namedItem("sequence");
+  const vesselInput = batchForm.elements.namedItem("fermenterNumber");
+  const sequenceReset = document.getElementById("reset-batch-sequence");
+  const preview = document.getElementById("batch-number-preview");
   let sequenceEdited = false;
-  sequenceInput.addEventListener("input", () => { sequenceEdited = sequenceInput.value !== ""; });
-  brewDateInput.addEventListener("change", () => {
-    if (!brewDateInput.value || !brewDateInput.validity.valid || sequenceEdited) return;
+  function showBatchNumber() {
+    sequenceReset.disabled = !brewDateInput.value || !brewDateInput.validity.valid;
+    const valid = !sequenceReset.disabled && sequenceInput.value && sequenceInput.validity.valid && vesselInput.value;
+    preview.textContent = valid
+      ? `Partijas numurs: ${brewDateInput.value.slice(2, 4)} · ${sequenceInput.value.padStart(2, "0")} · ${vesselInput.value}`
+      : "Izvēlētajā gadā tiek piedāvāts nākamais brīvais kārtas numurs.";
+  }
+  function resetBatchSequence() {
+    if (!brewDateInput.value || !brewDateInput.validity.valid) return;
+    sequenceEdited = false;
     sequenceInput.value = nextBatchSequence(state.batches, batchYearForDate(brewDateInput.value, date));
+    showBatchNumber();
+  }
+  sequenceInput.addEventListener("input", () => {
+    sequenceEdited = sequenceInput.value !== "";
+    showBatchNumber();
   });
-  function formField(name) { return document.getElementById("batch-form").elements.namedItem(name); }
+  brewDateInput.addEventListener("change", () => {
+    if (!sequenceEdited) resetBatchSequence();
+    showBatchNumber();
+  });
+  vesselInput.addEventListener("change", showBatchNumber);
+  sequenceReset.addEventListener("click", resetBatchSequence);
+  showBatchNumber();
   checkbox.addEventListener("change", () => {
     document.querySelector("#dry-hop-field").hidden = !checkbox.checked;
     if (!checkbox.checked) { secondDryHopCheckbox.checked = false; }
