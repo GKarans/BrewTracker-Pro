@@ -4,7 +4,7 @@ import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWo
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 import { deleteMeasurement, fetchRemoteState, importBeerSmithHistory, syncEvent } from "./sync.js";
-import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationReadiness, comparableBatches, fermentationMetrics, seriesForBatch } from "./analytics.js";
+import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationEstimateHistory, carbonationReadiness, comparableBatches, estimatedCo2VolumesFromGaugeBar, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "./analytics.js";
 import { parseBeerSmithUpload } from "./beersmith-import.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
@@ -728,7 +728,7 @@ function batchDetail() {
   const beer = { ...rawBeer, name: escapeHtml(rawBeer?.name || "Nezināms alus") };
   const recommendation = getRecommendedAction(batch);
   const stats = calculateHistoryStats(state.batches, batch.beerTypeId);
-  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required><small>Norādi, kad mērījums veikts. Darbs nav obligāts.</small></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><div class="field full"><label>Saistītā fermentācijas darbība</label><select name="actionType"><option value="">Nav — tikai mērījums</option><option value="spund">Aizgriezts vārsts</option>${batch.hasDryHop ? `<option value="dry_hop">Pievienots Dry Hop 1</option>` : ""}${batch.dryHop2Gravity != null ? `<option value="dry_hop_2">Pievienots Dry Hop 2</option>` : ""}<option value="cool">Iestatīta dzesēšana uz 0 °C</option></select></div><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
+  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required><small>Vienu mērījumu vari sasaistīt ar vairākām darbībām tajā pašā brīdī.</small></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><fieldset class="field full action-checks"><legend>Veiktās darbības <small>(neobligāti)</small></legend><small>Atzīmē visas darbības, kas veiktas pēc šī mērījuma.</small><label><input type="checkbox" name="actionTypes" value="spund"> Aizgriezts vārsts</label>${batch.hasDryHop ? `<label><input type="checkbox" name="actionTypes" value="dry_hop"> Pievienots Dry Hop 1</label>` : ""}${batch.dryHop2Gravity != null ? `<label><input type="checkbox" name="actionTypes" value="dry_hop_2"> Pievienots Dry Hop 2</label>` : ""}<label><input type="checkbox" name="actionTypes" value="cool"> Iestatīta dzesēšana uz 0 °C</label></fieldset><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
   const batchHero = app.querySelector(".batch-hero > div");
   if (batchHero) {
     const started = batchHero.querySelector("p");
@@ -797,7 +797,7 @@ function actionButton(batch, type) {
 
 function measurementTable(batch) {
   if (!batch.measurements.length) return `<div class="empty-state">${icon("Gauge", 34)}<p>Vēl nav neviena mērījuma.</p></div>`;
-  return `<div class="table-wrap"><table><thead><tr><th>Laiks</th><th>Darbība</th><th>Blīvums</th><th>pH</th><th>°C</th><th>bar</th><th>CO₂</th><th>Kvalitāte</th><th>Operators</th></tr></thead><tbody>${[...batch.measurements].reverse().map((item) => { const canDelete = batch.status !== BATCH_STATUS.FINISHED && !item.processActionId; const deleteButton = canDelete ? `<button class="delete-measurement" data-delete-measurement="${item.id}" title="Dzēst šo mērījumu" aria-label="Dzēst šo mērījumu">${icon("X", 15)}</button>` : ""; const operatorName = escapeHtml(state.operators.find((op) => op.id === item.operatorId)?.name || "—"); return `<tr><td>${new Date(item.measuredAt).toLocaleString("lv-LV", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td>${item.actionType ? `<span class="action-tag">${ACTION_LABELS[item.actionType]}</span>` : "—"}</td><td><strong>${item.gravity ?? "—"}</strong></td><td>${item.ph ?? "—"}</td><td>${item.temperature ?? "—"}</td><td>${item.pressure ?? "—"}</td><td>${item.co2Vol ?? "—"}</td><td>${anomalyDetails(item)}</td><td><span class="measurement-operator">${operatorName}${deleteButton}</span></td></tr>`; }).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Laiks</th><th>Darbība</th><th>Blīvums</th><th>pH</th><th>°C</th><th>bar</th><th>CO₂</th><th>Kvalitāte</th><th>Operators</th></tr></thead><tbody>${[...batch.measurements].reverse().map((item) => { const canDelete = batch.status !== BATCH_STATUS.FINISHED; const deleteButton = canDelete ? `<button class="delete-measurement" data-delete-measurement="${item.id}" title="Dzēst šo mērījumu no analīzes" aria-label="Dzēst šo mērījumu">${icon("X", 15)}</button>` : ""; const operatorName = escapeHtml(state.operators.find((op) => op.id === item.operatorId)?.name || "—"); return `<tr><td>${new Date(item.measuredAt).toLocaleString("lv-LV", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td>${item.actionType ? `<span class="action-tag">${ACTION_LABELS[item.actionType]}</span>` : "—"}</td><td><strong>${item.gravity ?? "—"}</strong></td><td>${item.ph ?? "—"}</td><td>${item.temperature ?? "—"}</td><td>${item.pressure ?? "—"}</td><td>${item.co2Vol ?? "—"}</td><td>${anomalyDetails(item)}</td><td><span class="measurement-operator">${operatorName}${deleteButton}</span></td></tr>`; }).join("")}</tbody></table></div>`;
 }
 
 const ANOMALY_LABELS = { gravity_increase: "Blīvums pieaudzis", ph_unusual: "Neparasts pH", temperature_jump: "Strauja temperatūras maiņa", pressure_high: "Spiediens tuvu 2 bar", duplicate: "Iespējams dublikāts", timestamp_old: "Atpakaļdatēts mērījums", timestamp_future: "Laiks ir nākotnē" };
@@ -842,35 +842,46 @@ function confirmMeasurementWarnings(warnings, previous) {
 
 async function submitMeasurement(form) {
   try {
-    const data = Object.fromEntries(new FormData(form));
+    const formData = new FormData(form);
+    const data = Object.fromEntries(formData);
+    const actionTypes = [...new Set(formData.getAll("actionTypes"))]
+      .filter((type) => [ACTION_TYPES.SPUND, ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2, ACTION_TYPES.COOL].includes(type));
     let batch = state.batches.find((item) => item.id === selectedBatchId);
     const measuredAt = new Date(data.measuredAt).toISOString();
-    if (data.actionType) {
-      if (!await ensureAcceptedWork(batch.id, data.actionType)) return;
+    for (const type of actionTypes) {
+      if (!await ensureAcceptedWork(batch.id, type)) return;
       batch = state.batches.find((item) => item.id === selectedBatchId);
     }
     const { previous, latest } = measurementContext(batch, measuredAt);
-    const draft = validatedMeasurementDraft(data, measuredAt, data.actionType || null);
+    const primaryType = actionTypes.at(-1) || null;
+    const draft = validatedMeasurementDraft(data, measuredAt, primaryType);
     const warnings = detectMeasurementWarnings(draft, previous, batch.measurements, { latest });
     const override = await confirmMeasurementWarnings(warnings, previous);
     if (warnings.length && !override) return;
     let workFields = measurementWorkFields(state.workItems, batch.id, measuredAt);
-    let processActionId = null;
-    if (data.actionType) {
-      const item = acceptedWorkItem(batch.id, data.actionType);
-      workFields = { workItemId: item.id, workItemVersion: item.version };
-      const previousAction = batch.actions.find((item) => item.type === data.actionType);
-      const action = { id: previousAction?.id || crypto.randomUUID(), version: previousAction?.version || 0, type: data.actionType, performedAt: measuredAt, gravity: draft.gravity, ph: draft.ph, temperature: draft.temperature, pressure: draft.pressure, note: data.note.trim(), operatorId: currentOperator().id };
-      batch.actions = batch.actions.filter((item) => item.type !== data.actionType);
-      batch.actions.push(action);
-      if (data.actionType === ACTION_TYPES.DRY_HOP) batch.status = BATCH_STATUS.DRY_HOP;
-      if (data.actionType === ACTION_TYPES.COOL) batch.status = BATCH_STATUS.COOLING;
-      processActionId = action.id;
+    const actions = actionTypes.map((type) => {
+      const previousAction = batch.actions.find((item) => item.type === type);
+      return { id: previousAction?.id || crypto.randomUUID(), version: previousAction?.version || 0, type, performedAt: measuredAt, gravity: draft.gravity, ph: draft.ph, temperature: draft.temperature, pressure: draft.pressure, note: data.note.trim(), operatorId: currentOperator().id };
+    });
+    if (actions.length) {
+      batch.actions = batch.actions.filter((item) => !actionTypes.includes(item.type));
+      batch.actions.push(...actions);
+      if (actionTypes.includes(ACTION_TYPES.COOL)) batch.status = BATCH_STATUS.COOLING;
+      else if (actionTypes.some((type) => [ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2].includes(type))) batch.status = BATCH_STATUS.DRY_HOP;
     }
-    const measurement = { id: crypto.randomUUID(), version: 0, ...draft, createdAt: new Date().toISOString(), note: data.note.trim(), operatorId: currentOperator().id, processActionId, warningCodes: warnings.map((item) => item.code), warningDetails: warnings, anomalyConfirmedAt: override?.confirmedAt || null, anomalyReason: override?.reason || null, anomalyBaselineId: previous?.id || null };
+    const primaryAction = actions.at(-1) || null;
+    if (primaryAction) workFields = { workItemId: acceptedWorkItem(batch.id, primaryAction.type).id, workItemVersion: acceptedWorkItem(batch.id, primaryAction.type).version };
+    const measurement = { id: crypto.randomUUID(), version: 0, ...draft, createdAt: new Date().toISOString(), note: data.note.trim(), operatorId: currentOperator().id, processActionId: primaryAction?.id || null, warningCodes: warnings.map((item) => item.code), warningDetails: warnings, anomalyConfirmedAt: override?.confirmedAt || null, anomalyReason: override?.reason || null, anomalyBaselineId: previous?.id || null };
     batch.measurements = sortMeasurements([...batch.measurements, measurement]);
-    if (data.actionType) {
-      if (!await saveAndSync({ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: processActionId, measurementId: measurement.id, ...workFields })) return;
+    if (primaryAction) {
+      for (const action of actions.slice(0, -1)) {
+        if (!await saveAndSync({ entity: "action", operation: action.version === 0 ? "create" : "update", entityId: action.id })) return;
+      }
+      if (!await saveAndSync({ entity: "processBundle", operation: "apply", batchId: batch.id, actionId: primaryAction.id, measurementId: measurement.id, ...workFields })) return;
+      for (const action of actions.slice(0, -1)) {
+        const work = acceptedWorkItem(batch.id, action.type);
+        await transitionWorkItem(work, "complete", { measurementId: measurement.id, actionId: action.id });
+      }
     } else if (!await saveAndSync({ entity: "measurement", operation: "create", entityId: measurement.id, ...workFields })) return;
     render();
   } catch (error) { document.querySelector("#measurement-error").textContent = error.message; }
@@ -881,9 +892,8 @@ async function deleteMeasurementRecord(measurementId) {
   const measurement = batch?.measurements.find((item) => item.id === measurementId);
   if (!batch || !measurement) return;
   if (batch.status === BATCH_STATUS.FINISHED) { alert("Pabeigtas partijas mērījumu nevar dzēst no šīs sadaļas."); return; }
-  if (measurement.processActionId) { alert("Šis mērījums ir procesa darbības pierādījums. Lai saglabātu pareizu vēsturi, to nevar dzēst atsevišķi."); return; }
   if (!navigator.onLine) { alert("Mērījuma dzēšanai nepieciešams interneta savienojums."); return; }
-  if (!confirm("Dzēst šo mērījumu? Tas vairs netiks izmantots analīzē.")) return;
+  if (!confirm(measurement.processActionId ? "Dzēst mērījumu no analīzes? Saistītā procesa darbība paliks vēsturē." : "Dzēst šo mērījumu? Tas vairs netiks izmantots analīzē.")) return;
   try {
     await deleteMeasurement(operatorSessionToken(), measurement.id, measurement.version, "Operators izdzēsa kļūdaini ievadītu mērījumu.");
     await refreshRemoteState();
@@ -1255,24 +1265,33 @@ function automaticCarbonationConfig(batch) {
 
 function carbonationAdvisor(batch) {
   const config = automaticCarbonationConfig(batch);
-  const readiness = carbonationReadiness(batch, config);
   const adjustment = carbonationAdjustment(batch, config);
   const coolingPlan = carbonationCoolingPlan(batch, config);
-  const overcarbonated = adjustment?.difference > 0;
   const target = Number(batch.co2Target);
   const hasTarget = batch.co2Target != null && Number.isFinite(target) && target > 0;
-  const reference = readiness.equilibriumGaugeBar;
-  const blockers = readiness.blockers.map((blocker) => `<li>${escapeHtml(blocker)}</li>`).join("");
+  const latest = coolingPlan.latest;
+  const equilibriumEstimate = estimatedCo2VolumesFromGaugeBar(latest?.temperature, latest?.pressure, config.altitudeMeters);
+  const history = carbonationEstimateHistory(state.batches, config);
+  const learnedEstimate = equilibriumEstimate != null && history.sampleCount >= 5
+    ? equilibriumEstimate + history.meanDifference : null;
+  const pressureCeiling = coolingPlan.preCoolGaugeBar;
+  const isDryHopPressureRisk = batch.hasDryHop && Number(latest?.pressure) >= 1.8;
+  let instruction = "Ievadi temperatūru un manometra rādījumu, lai redzētu līdzsvara novērtējumu.";
+  if (isDryHopPressureRisk) instruction = `Dry Hop/hop-creep risks: ${formatCarbonationNumber(latest.pressure, 2)} bar ir tuvu tvertnes 2 bar robežai. Neatstāj tvertni pilnībā aizgrieztu; pēc brūža apstiprinātas procedūras pārej uz regulējamu spundi un atkārtoti nomēri CO₂.`;
+  else if (adjustment?.difference > 0.1) instruction = `CBox rāda par ${formatCarbonationNumber(adjustment.difference, 2)} vol vairāk nekā mērķis. Pirms dzesēšanas nepievieno CO₂; koriģē tikai ar kontrolētu brūža procedūru un atkārtotu CBox mērījumu.`;
+  else if (coolingPlan.ready && pressureCeiling != null) instruction = `Ja FG ir sasniegts un nav gaidāms Dry Hop/hop-creep, pie ${formatCarbonationNumber(latest.temperature, 1)} °C šīs tvertnes slēgtas dzesēšanas plāna siltās fāzes atskaites punkts ir ${formatCarbonationNumber(coolingPlan.preCoolEquilibriumVolumes, 2)} vol un ${formatCarbonationNumber(pressureCeiling, 2)} bar(g). Tas ir maksimālais līdzsvara salīdzinājums, nevis automātiska vārsta komanda.`;
   return `<section class="panel carbonation-advisor">
     <div class="panel-title"><div><p class="eyebrow">Karbonizācijas palīgs</p><h2>Karbonizācijas padomdevējs</h2></div></div>
     ${hasTarget ? `<div class="carbonation-target-summary"><strong>Pildīšanas CO₂ mērķis: ${formatCarbonationNumber(target, 1)} vol</strong></div>` : ""}
-    ${overcarbonated ? overcarbonationCard(batch, adjustment, coolingPlan) :
-      readiness.ready && reference != null && reference > 0
-        ? `<div class="carbonation-equilibrium ${reference > readiness.ceiling ? "over-limit" : ""}"><strong>CO₂ līdzsvara atsauce pie ${formatCarbonationNumber(readiness.latest.temperature, 1)} °C: ${formatCarbonationNumber(reference, 2)} bar(g)</strong><span>Aprēķins pie stabilas temperatūras un tīra CO₂ virs alus. Nav regulatora iestatījums. Pildīšanas gatavību apstiprini ar izšķīdušā CO₂ mērījumu.</span></div>`
-        : readiness.ready ? `<p>Temperatūra vai CO₂ mērķis ir ārpus spiediena atsauces aprēķina diapazona.</p>`
-        : `<div class="carbonation-blockers"><strong>Lai parādītu pilnu atsauci, vēl vajag:</strong><ul>${blockers}</ul></div>`}
+    <div class="carbonation-equilibrium"><strong>${instruction}</strong></div>
+    <div class="carbonation-summary-grid">
+      <div><small>Manometrs + temperatūra</small><strong>${equilibriumEstimate == null ? "—" : `${formatCarbonationNumber(equilibriumEstimate, 2)} vol`}</strong><span>Līdzsvara novērtējums, ne CBox</span></div>
+      <div><small>Izmērītais CO₂</small><strong>${adjustment ? `${formatCarbonationNumber(adjustment.actual, 2)} vol` : "—"}</strong><span>${adjustment?.hasMethod ? escapeHtml(adjustment.measured.co2MeasurementMethod) : "Ievadi CBox/metodi"}</span></div>
+      <div><small>Atšķirība</small><strong>${adjustment && equilibriumEstimate != null ? `${formatCarbonationNumber(adjustment.actual - equilibriumEstimate, 2)} vol` : "—"}</strong><span>${history.sampleCount ? `${history.sampleCount} salīdzināmi mērījumi` : "Vēl nav salīdzināmu mērījumu"}</span></div>
+    </div>
+    ${learnedEstimate == null ? "" : `<p class="carbonation-learning">Vēsturiskā korekcija (${history.sampleCount} CBox salīdzinājumi): prognoze pēc līdzšinējās novirzes ${formatCarbonationNumber(learnedEstimate, 2)} vol. Tā ir mācīšanās atsauce, nevis CBox aizvietotājs.</p>`}
     ${coolingPlanCard(coolingPlan)}
-    <details class="carbonation-assumptions"><summary>Aprēķina dati un pieņēmumi</summary><p>Receptes FG mērķis: ${batch.fgTarget ?? "—"} (nav apstiprināts gala blīvums). Aptuvenais alus tilpums: ${Math.round(config.beerVolumeLiters)} l; galvas telpa: ${Math.round(config.headspaceLiters)} l. Atsauce aprēķināta 15 m augstumam. Lietotnes 2 bar robeža neaizstāj konkrētās tvertnes un aprīkojuma darba robežas.</p></details>
+    <details class="carbonation-assumptions"><summary>Aprēķina dati un pieņēmumi</summary><p>Aptuvenais alus tilpums: ${Math.round(config.beerVolumeLiters)} l; galvas telpa: ${Math.round(config.headspaceLiters)} l; augstums: 15 m. Aukstā atsauce ir stabilas tvertnes līdzsvars, nevis pasīvas spundes iestatījums. Pasīva spunde tikai nolaiž pārspiedienu; tā CO₂ nepievada.</p></details>
   </section>`;
 }
 
@@ -1286,23 +1305,15 @@ function coolingActionNotice(plan) {
 }
 
 function coolingPlanCard(plan) {
-  if (!plan.ready) return `<div class="carbonation-equilibrium co2-cooling"><strong>Dzesēšanas prognozei trūkst datu</strong><span>${escapeHtml(plan.reason)}. Ieraksti tos vienā un tajā pašā mērījumā, pirms plāno dzesēšanu uz 0 °C.</span></div>`;
+  if (!plan.ready) return `<div class="carbonation-equilibrium co2-cooling"><strong>Dzesēšanas plānam trūkst datu</strong><span>${escapeHtml(plan.reason)}.</span></div>`;
   const number = formatCarbonationNumber;
-  const prediction = plan.predictedColdVolumes == null ? "ārpus šī kalkulatora 2,0–3,1 vol diapazona" : `${number(plan.predictedColdVolumes, 2)} vol`;
-  const state = plan.predictedColdVolumes == null ? "Nevar droši salīdzināt ar mērķi." : plan.predictedColdVolumes > plan.target + 0.1 ? "virs mērķa — pirms dzesēšanas nepievieno CO₂ un koriģē tikai pēc atkārtota CO₂ mērījuma." : plan.predictedColdVolumes < plan.target - 0.1 ? "zem mērķa — dzesēšana pati šo deficītu neizlabos; pēc stabilizācijas aukstumā pārbaudi ar CO₂ mērījumu." : "tuvu mērķim, ja dzesēšanas laikā neieplūst/neizplūst gāze un nerodas papildu CO₂.";
-  const warmReference = plan.preCoolGaugeBar == null ? "—" : `${number(plan.preCoolGaugeBar, 2)} bar(g)`;
-  const risks = [];
-  if (plan.residualGravityPoints == null) risks.push("nav salīdzināma FG");
-  else if (plan.residualGravityPoints > 0) risks.push(`līdz FG vēl ${number(plan.residualGravityPoints, 0)} blīvuma punkti`);
-  if (!plan.latest.co2MeasurementMethod?.trim()) risks.push("nav norādīta CO₂ mērīšanas metode");
-  if (plan.uncertain && !risks.length) risks.push("iespējams Dry Hop/hop-creep");
-  const risk = plan.uncertain ? `<p><b>Šim brīdim nav automātiskas spiediena komandas:</b> ${escapeHtml(risks.join("; "))}. Papildu rūgšana var radīt CO₂ pēc šīs prognozes.</p>` : "";
+  const prediction = plan.predictedColdVolumes == null ? null : `${number(plan.predictedColdVolumes, 2)} vol`;
+  const direction = prediction == null ? "Lai prognozētu, pirms dzesēšanas izmēri CO₂ ar CBox, temperatūru un manometru vienā brīdī." : plan.predictedColdVolumes > plan.target + 0.1 ? "Prognoze ir virs mērķa: nepievieno CO₂; pēc stabilizācijas aukstumā pārbaudi CBox." : plan.predictedColdVolumes < plan.target - 0.1 ? "Prognoze ir zem mērķa: dzesēšana pati deficītu neizlabos; pārbaudi CBox aukstumā." : "Prognoze ir tuvu mērķim, ja dzesēšanas laikā nerodas papildu CO₂ un nav ārējas gāzes pievades.";
   return `<div class="carbonation-equilibrium co2-cooling">
-    <strong>Dzesēšanas masas bilances prognoze uz ${number(plan.targetTemperatureC, 1)} °C</strong>
-    <p><b>Aukstā fāze:</b> ${number(plan.target, 1)} vol mērķim līdzsvara atsauce ir <b>${number(plan.coldTargetPressure, 2)} bar(g)</b> pie ${number(plan.targetTemperatureC, 1)} °C. Tā ir aukstas, stabilas tvertnes atsauce — nevis siltas spundes iestatījums. Ja pēc stabilizācijas manometrs rāda 0 bar(g), alus nav šajā līdzsvarā.</p>
-    <p><b>No aktuālā mērījuma:</b> slēgtā tvertnē prognozēti ${prediction} pie ${number(plan.targetTemperatureC, 1)} °C — ${state}</p>
-    <p><b>Salīdzināšanai siltajā fāzē:</b> ja tvertne vispirms ir līdzsvarā pie ${number(plan.latest.temperature, 1)} °C un pēc tam tiek hermētiski atdzesēta bez papildu CO₂ rašanās, tai pašai kopējai CO₂ masai atbilst apmēram <b>${warmReference}</b>. Tas nav “uzgriez spundi uz šo skaitli” norādījums: pasīva spunde tikai nolaiž pārspiedienu, tā CO₂ nepievada.</p>
-    ${risk}<span>Pieņēmumi: ${escapeHtml(plan.assumptions)}. Ja tvertnei ir pieslēgts aktīvs CO₂ regulators, šī slēgtās tvertnes prognoze nav piemērojama.</span>
+    <strong>Dzesēšanas plāns uz ${number(plan.targetTemperatureC, 1)} °C</strong>
+    <p>Aukstā mērķa atsauce: <b>${number(plan.coldTargetPressure, 2)} bar(g)</b> pie ${number(plan.targetTemperatureC, 1)} °C.</p>
+    <p>${prediction ? `No pašreizējā CBox mērījuma prognoze aukstumā: <b>${prediction}</b>. ` : ""}${direction}</p>
+    <span>Pieņēmums: slēgta tvertne bez ārēja CO₂, vēdināšanas, rūgšanas vai hop-creep dzesēšanas laikā. Pasīva spunde nav CO₂ regulators.</span>
   </div>`;
 }
 

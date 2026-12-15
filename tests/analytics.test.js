@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
+import { averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationEstimateHistory, carbonationReadiness, estimatedCo2VolumesFromGaugeBar, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
 
 const batch = (id, measurements, extra = {}) => ({ id, brewDate: "2026-11-01", fgTarget: 1012, co2Target: 2.4, hasDryHop: false, measurements, ...extra });
 const measurement = (day, gravity, extra = {}) => ({ measuredAt: `2026-11-${String(day + 1).padStart(2, "0")}T08:00:00Z`, gravity, ph: 4.4, temperature: 17, pressure: .7, ...extra });
@@ -59,6 +59,19 @@ describe("fermentation analysis", () => {
     expect(result.preCoolGaugeBar).toBeGreaterThan(result.coldTargetPressure);
     expect(result.predictedColdVolumes).not.toBeNull();
     expect(result.setpoint).toBeUndefined();
+  });
+  it("can plan cooling before a CBox sample, but only predicts current beer from a CBox sample", () => {
+    const withoutCbox = carbonationCoolingPlan(batch("cooling", [measurement(1, 1008, { temperature: 17, pressure: 1.45 })]), {
+      beerVolumeLiters: 3700, headspaceLiters: 675, altitudeMeters: 15,
+    });
+    expect(withoutCbox.ready).toBe(true);
+    expect(withoutCbox.predictedColdVolumes).toBeNull();
+    expect(estimatedCo2VolumesFromGaugeBar(17, 1.45, 15)).toBeCloseTo(2.26, 1);
+  });
+  it("learns only from rows with a measured CO2 value and method", () => {
+    const history = carbonationEstimateHistory([batch("learn", [measurement(1, 1008, { temperature: 17, pressure: 1.45, co2Vol: 2.3, co2MeasurementMethod: "CBox" }), measurement(2, 1008, { co2Vol: null })])], { altitudeMeters: 15 });
+    expect(history.sampleCount).toBe(1);
+    expect(history.meanDifference).toBeCloseTo(0.04, 1);
   });
   it("blocks advisory when a CO2 value has no method on the measurement", () => {
     const result = carbonationReadiness(batch("a", [measurement(1, 1012, { co2Vol: 2.4, temperature: 0.5 })]), {
