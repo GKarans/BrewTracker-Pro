@@ -1,6 +1,6 @@
 import "./styles.css";
 import { icons, createElement } from "lucide";
-import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
+import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 import { deleteMeasurement, fetchRemoteState, importBeerSmithHistory, syncEvent } from "./sync.js";
@@ -501,7 +501,9 @@ function dailyTaskItems() {
     for (const type of predictableActions) {
       const stat = stats[type];
       if (!stat || completed.has(type) || tasks.some((task) => task.type === type)) continue;
-      const predictedDate = addDays(batch.brewDate, stat.averageDays);
+      const plannedDay = plannedActionDay(batch, type, stat);
+      if (plannedDay == null) continue;
+      const predictedDate = addDays(batch.brewDate, plannedDay);
       if (predictedDate <= today()) {
         tasks.push({ type: `check_${type}`, label: `Pārbaudi — prognozēts: ${ACTION_LABELS[type]}`, tone: "ready" });
       }
@@ -777,7 +779,13 @@ function lossLedgerPanel(batch) {
 
 function predictionPanel(batch, stats) {
   const items = [ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
-  return `<section class="predictions">${items.map((type) => { const stat = stats[type]; const completed = batch.actions.find((action) => action.type === type); return `<article><span>${ACTION_LABELS[type]}</span><strong>${completed ? formatDate(completed.performedAt) : stat ? `ap ${formatDate(addDays(batch.brewDate, stat.averageDays))}` : "Vēl nav datu"}</strong><small>${completed ? "Izpildīts" : stat ? `Vidēji ${stat.averageDays.toFixed(1)} dienās · ${stat.count} partijas` : "Prognoze parādīsies pēc pabeigtas partijas"}</small></article>`; }).join("")}</section>`;
+  return `<section class="predictions">${items.map((type) => {
+    const stat = stats[type];
+    const completed = batch.actions.find((action) => action.type === type);
+    const plannedDay = plannedActionDay(batch, type, stat);
+    const detail = completed ? "Izpildīts" : plannedDay == null && stat ? "Vēstures datumi nav pietiekami uzticami prognozei" : stat ? `Vidēji ${stat.averageDays.toFixed(1)} dienās · ${stat.count} partijas` : "Prognoze parādīsies pēc pabeigtas partijas";
+    return `<article><span>${ACTION_LABELS[type]}</span><strong>${completed ? formatDate(completed.performedAt) : plannedDay != null ? `ap ${formatDate(addDays(batch.brewDate, plannedDay))}` : "Vēl nav datu"}</strong><small>${detail}</small></article>`;
+  }).join("")}</section>`;
 }
 
 function actionButton(batch, type) {
@@ -1274,7 +1282,7 @@ function formatCarbonationNumber(value, decimals) {
 
 function coolingActionNotice(plan) {
   if (!plan.ready) return `<div class="carbonation-equilibrium co2-cooling"><strong>Pirms dzesēšanas nav pilnas CO₂ prognozes</strong><span>Vienā aktuālā mērījumā vajag CO₂ (ar metodi), temperatūru un galvas telpas spiedienu. Bez tiem lietotne nerādīs šķietami precīzu spiediena komandu.</span></div>`;
-  return `<div class="carbonation-equilibrium co2-cooling"><strong>Pirms dzesēšanas: aukstā mērķa atsauce ir ${formatCarbonationNumber(plan.coldTargetPressure, 2)} bar(g) pie ${formatCarbonationNumber(plan.targetTemperatureC, 1)} °C</strong><span>Neuzstādi šo auksto skaitli kā spundi siltai tvertnei. Dzesēšana pati CO₂ nepievieno; aprēķins ir nosacīts uz slēgtu tvertni bez ārēja CO₂, rūgšanas vai hop-creep. Pilns skaidrojums ir Analīzē → Karbonizācijas padomdevējs.</span></div>`;
+  return `<div class="carbonation-equilibrium co2-cooling"><strong>Pirms dzesēšanas: aukstā mērķa atsauce ir ${formatCarbonationNumber(plan.coldTargetPressure, 2)} bar(g) pie ${formatCarbonationNumber(plan.targetTemperatureC, 1)} °C</strong><span>Neuzstādi šo auksto skaitli kā spundi siltai tvertnei. Pasīva spunde tikai nolaiž pārspiedienu, tā neuztur ${formatCarbonationNumber(plan.coldTargetPressure, 2)} bar(g) dzesēšanas laikā. Ja aukstumā stabils rādījums ir 0 bar(g), tas nav ${formatCarbonationNumber(plan.target, 1)} vol līdzsvars. Dzesēšana pati CO₂ nepievieno; aprēķins ir nosacīts uz slēgtu tvertni bez ārēja CO₂, rūgšanas vai hop-creep. Pilns skaidrojums ir Analīzē → Karbonizācijas padomdevējs.</span></div>`;
 }
 
 function coolingPlanCard(plan) {
@@ -1291,7 +1299,7 @@ function coolingPlanCard(plan) {
   const risk = plan.uncertain ? `<p><b>Šim brīdim nav automātiskas spiediena komandas:</b> ${escapeHtml(risks.join("; "))}. Papildu rūgšana var radīt CO₂ pēc šīs prognozes.</p>` : "";
   return `<div class="carbonation-equilibrium co2-cooling">
     <strong>Dzesēšanas masas bilances prognoze uz ${number(plan.targetTemperatureC, 1)} °C</strong>
-    <p><b>Aukstā fāze:</b> ${number(plan.target, 1)} vol mērķim līdzsvara atsauce ir <b>${number(plan.coldTargetPressure, 2)} bar(g)</b> pie ${number(plan.targetTemperatureC, 1)} °C. Tā ir aukstas, stabilas tvertnes atsauce — nevis siltas spundes iestatījums.</p>
+    <p><b>Aukstā fāze:</b> ${number(plan.target, 1)} vol mērķim līdzsvara atsauce ir <b>${number(plan.coldTargetPressure, 2)} bar(g)</b> pie ${number(plan.targetTemperatureC, 1)} °C. Tā ir aukstas, stabilas tvertnes atsauce — nevis siltas spundes iestatījums. Ja pēc stabilizācijas manometrs rāda 0 bar(g), alus nav šajā līdzsvarā.</p>
     <p><b>No aktuālā mērījuma:</b> slēgtā tvertnē prognozēti ${prediction} pie ${number(plan.targetTemperatureC, 1)} °C — ${state}</p>
     <p><b>Salīdzināšanai siltajā fāzē:</b> ja tvertne vispirms ir līdzsvarā pie ${number(plan.latest.temperature, 1)} °C un pēc tam tiek hermētiski atdzesēta bez papildu CO₂ rašanās, tai pašai kopējai CO₂ masai atbilst apmēram <b>${warmReference}</b>. Tas nav “uzgriez spundi uz šo skaitli” norādījums: pasīva spunde tikai nolaiž pārspiedienu, tā CO₂ nepievada.</p>
     ${risk}<span>Pieņēmumi: ${escapeHtml(plan.assumptions)}. Ja tvertnei ir pieslēgts aktīvs CO₂ regulators, šī slēgtās tvertnes prognoze nav piemērojama.</span>

@@ -234,6 +234,19 @@ export function calculateHistoryStats(batches, beerTypeId) {
   }));
 }
 
+// Historical BeerSmith notes can contain incomplete or wrongly dated action
+// lines. Do not turn a clearly implausible historical average into an
+// operational deadline. Dry-hopped beers also need a real contact window:
+// the first addition is not predicted before day 8 and cooling not before day
+// 14. Actual gravity-triggered actions remain the operator's decision.
+export function plannedActionDay(batch, type, stat) {
+  if (!stat || !Number.isFinite(Number(stat.averageDays)) || Number(stat.averageDays) > 28) return null;
+  const minimum = type === ACTION_TYPES.DRY_HOP || type === ACTION_TYPES.DRY_HOP_2 ? 8
+    : type === ACTION_TYPES.COOL && batch.hasDryHop ? 14
+      : 0;
+  return Math.max(Number(stat.averageDays), minimum);
+}
+
 export function getRecommendedAction(batch) {
   const latest = batch.measurements?.at(-1);
   if (!latest) return { type: "measure", label: "Ievadi pirmo mērījumu", tone: "neutral" };
@@ -304,7 +317,9 @@ export function buildWorkTimeline(batches, date = new Date()) {
     const predictions = types.flatMap((type) => {
       const stat = stats[type];
       if (!stat || completed.has(type) || dailyTypes.has(type)) return [];
-      const predictedDate = addDays(batch.brewDate, stat.averageDays);
+      const plannedDay = plannedActionDay(batch, type, stat);
+      if (plannedDay == null) return [];
+      const predictedDate = addDays(batch.brewDate, plannedDay);
       const overdue = predictedDate < dateKey;
       return [{
         batchId: batch.id,

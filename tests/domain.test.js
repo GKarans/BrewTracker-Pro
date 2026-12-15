@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BATCH_STATUS, buildWorkTimeline, calculateHistoryStats, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, remainingInFermenter, requiredPackagingRuns, validateGravity, validatePh, validatePressure } from "../src/domain.js";
+import { BATCH_STATUS, buildWorkTimeline, calculateHistoryStats, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateGravity, validatePh, validatePressure } from "../src/domain.js";
 
 describe("partijas numurs", () => {
   it("apvieno divciparu gadu, kārtas numuru un tvertni", () => {
@@ -45,6 +45,12 @@ describe("vēsturiskā prognoze", () => {
     ];
     const timeline = buildWorkTimeline(batches, new Date("2026-11-23T12:00:00"));
     expect(timeline.find((task) => task.type === "prediction_spund")).toMatchObject({ date: "2026-11-25", sampleCount: 1 });
+  });
+  it("nepadara kļūdainu vēstures datumu par termiņu un saglabā Dry Hop kontaktlaiku", () => {
+    const dryHopped = { hasDryHop: true };
+    expect(plannedActionDay(dryHopped, "spund", { averageDays: 42 })).toBeNull();
+    expect(plannedActionDay(dryHopped, "dry_hop", { averageDays: 3.3 })).toBe(8);
+    expect(plannedActionDay(dryHopped, "cool", { averageDays: 10.3 })).toBe(14);
   });
 });
 
