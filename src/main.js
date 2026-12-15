@@ -4,7 +4,7 @@ import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWo
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
 import { deleteMeasurement, fetchRemoteState, importBeerSmithHistory, syncEvent } from "./sync.js";
-import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationReadiness, comparableBatches, fermentationMetrics, seriesForBatch } from "./analytics.js";
+import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationReadiness, comparableBatches, fermentationMetrics, seriesForBatch } from "./analytics.js";
 import { parseBeerSmithUpload } from "./beersmith-import.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
@@ -888,8 +888,9 @@ async function deleteMeasurementRecord(measurementId) {
 function actionDialog(type, extraDryHop = false) {
   const batch = state.batches.find((item) => item.id === selectedBatchId);
   const latest = batch.measurements.at(-1);
+  const coolingNotice = type === ACTION_TYPES.COOL ? coolingActionNotice(carbonationCoolingPlan(batch, automaticCarbonationConfig(batch))) : "";
   const dialog = document.createElement("dialog");
-  dialog.innerHTML = `<form method="dialog" id="action-form" class="dialog-card"><button class="dialog-close" value="cancel">${icon("X")}</button><p class="eyebrow">Procesa darbība</p><h2>${ACTION_LABELS[type]}</h2><p>Fiksē mērījumus darbības izpildes brīdī.</p><div class="measurement-form"><div class="field full"><label>Darbības datums un laiks</label><input name="performedAt" type="datetime-local" value="${localDateTimeValue()}" required></div><div class="field"><label>Blīvums</label><input name="gravity" value="${latest?.gravity ?? ""}" required></div><div class="field"><label>pH</label><input name="ph" type="number" step="0.01" value="${latest?.ph ?? ""}" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" step="0.1" value="${latest?.temperature ?? ""}" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" step="0.01" value="${latest?.pressure ?? ""}"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" value="${latest?.co2Vol ?? ""}"></div><div class="field"><label>CO₂ metode/ierīce <small>(vajag karbonizācijas analīzei)</small></label><input name="co2MeasurementMethod" value="${escapeHtml(latest?.co2MeasurementMethod ?? "")}" placeholder="Piem., CBox"></div><div class="form-error full" id="action-error"></div><button class="primary full" value="default">Apstiprināt darbību</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog" id="action-form" class="dialog-card"><button class="dialog-close" value="cancel">${icon("X")}</button><p class="eyebrow">Procesa darbība</p><h2>${ACTION_LABELS[type]}</h2><p>Fiksē mērījumus darbības izpildes brīdī.</p>${coolingNotice}<div class="measurement-form"><div class="field full"><label>Darbības datums un laiks</label><input name="performedAt" type="datetime-local" value="${localDateTimeValue()}" required></div><div class="field"><label>Blīvums</label><input name="gravity" value="${latest?.gravity ?? ""}" required></div><div class="field"><label>pH</label><input name="ph" type="number" step="0.01" value="${latest?.ph ?? ""}" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" step="0.1" value="${latest?.temperature ?? ""}" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" step="0.01" value="${latest?.pressure ?? ""}"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" value="${latest?.co2Vol ?? ""}"></div><div class="field"><label>CO₂ metode/ierīce <small>(vajag karbonizācijas analīzei)</small></label><input name="co2MeasurementMethod" value="${escapeHtml(latest?.co2MeasurementMethod ?? "")}" placeholder="Piem., CBox"></div><div class="form-error full" id="action-error"></div><button class="primary full" value="default">Apstiprināt darbību</button></div></form>`;
   dialog.querySelector("form").dataset.extraDryhop = String(extraDryHop);
   document.body.append(dialog); dialog.showModal();
   dialog.addEventListener("close", async () => { if (dialog.returnValue === "default") await completeAction(type, dialog.querySelector("form")); dialog.remove(); });
@@ -1248,6 +1249,7 @@ function carbonationAdvisor(batch) {
   const config = automaticCarbonationConfig(batch);
   const readiness = carbonationReadiness(batch, config);
   const adjustment = carbonationAdjustment(batch, config);
+  const coolingPlan = carbonationCoolingPlan(batch, config);
   const overcarbonated = adjustment?.difference > 0;
   const target = Number(batch.co2Target);
   const hasTarget = batch.co2Target != null && Number.isFinite(target) && target > 0;
@@ -1256,11 +1258,12 @@ function carbonationAdvisor(batch) {
   return `<section class="panel carbonation-advisor">
     <div class="panel-title"><div><p class="eyebrow">Karbonizācijas palīgs</p><h2>Karbonizācijas padomdevējs</h2></div></div>
     ${hasTarget ? `<div class="carbonation-target-summary"><strong>Pildīšanas CO₂ mērķis: ${formatCarbonationNumber(target, 1)} vol</strong></div>` : ""}
-    ${overcarbonated ? overcarbonationCard(batch, adjustment) :
+    ${overcarbonated ? overcarbonationCard(batch, adjustment, coolingPlan) :
       readiness.ready && reference != null && reference > 0
         ? `<div class="carbonation-equilibrium ${reference > readiness.ceiling ? "over-limit" : ""}"><strong>CO₂ līdzsvara atsauce pie ${formatCarbonationNumber(readiness.latest.temperature, 1)} °C: ${formatCarbonationNumber(reference, 2)} bar(g)</strong><span>Aprēķins pie stabilas temperatūras un tīra CO₂ virs alus. Nav regulatora iestatījums. Pildīšanas gatavību apstiprini ar izšķīdušā CO₂ mērījumu.</span></div>`
         : readiness.ready ? `<p>Temperatūra vai CO₂ mērķis ir ārpus spiediena atsauces aprēķina diapazona.</p>`
         : `<div class="carbonation-blockers"><strong>Lai parādītu pilnu atsauci, vēl vajag:</strong><ul>${blockers}</ul></div>`}
+    ${coolingPlanCard(coolingPlan)}
     <details class="carbonation-assumptions"><summary>Aprēķina dati un pieņēmumi</summary><p>Receptes FG mērķis: ${batch.fgTarget ?? "—"} (nav apstiprināts gala blīvums). Aptuvenais alus tilpums: ${Math.round(config.beerVolumeLiters)} l; galvas telpa: ${Math.round(config.headspaceLiters)} l. Atsauce aprēķināta 15 m augstumam. Lietotnes 2 bar robeža neaizstāj konkrētās tvertnes un aprīkojuma darba robežas.</p></details>
   </section>`;
 }
@@ -1269,7 +1272,33 @@ function formatCarbonationNumber(value, decimals) {
   return Number(value).toLocaleString("lv-LV", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-function overcarbonationCard(batch, data) {
+function coolingActionNotice(plan) {
+  if (!plan.ready) return `<div class="carbonation-equilibrium co2-cooling"><strong>Pirms dzesēšanas nav pilnas CO₂ prognozes</strong><span>Vienā aktuālā mērījumā vajag CO₂ (ar metodi), temperatūru un galvas telpas spiedienu. Bez tiem lietotne nerādīs šķietami precīzu spiediena komandu.</span></div>`;
+  return `<div class="carbonation-equilibrium co2-cooling"><strong>Pirms dzesēšanas: aukstā mērķa atsauce ir ${formatCarbonationNumber(plan.coldTargetPressure, 2)} bar(g) pie ${formatCarbonationNumber(plan.targetTemperatureC, 1)} °C</strong><span>Neuzstādi šo auksto skaitli kā spundi siltai tvertnei. Dzesēšana pati CO₂ nepievieno; aprēķins ir nosacīts uz slēgtu tvertni bez ārēja CO₂, rūgšanas vai hop-creep. Pilns skaidrojums ir Analīzē → Karbonizācijas padomdevējs.</span></div>`;
+}
+
+function coolingPlanCard(plan) {
+  if (!plan.ready) return `<div class="carbonation-equilibrium co2-cooling"><strong>Dzesēšanas prognozei trūkst datu</strong><span>${escapeHtml(plan.reason)}. Ieraksti tos vienā un tajā pašā mērījumā, pirms plāno dzesēšanu uz 0 °C.</span></div>`;
+  const number = formatCarbonationNumber;
+  const prediction = plan.predictedColdVolumes == null ? "ārpus šī kalkulatora 2,0–3,1 vol diapazona" : `${number(plan.predictedColdVolumes, 2)} vol`;
+  const state = plan.predictedColdVolumes == null ? "Nevar droši salīdzināt ar mērķi." : plan.predictedColdVolumes > plan.target + 0.1 ? "virs mērķa — pirms dzesēšanas nepievieno CO₂ un koriģē tikai pēc atkārtota CO₂ mērījuma." : plan.predictedColdVolumes < plan.target - 0.1 ? "zem mērķa — dzesēšana pati šo deficītu neizlabos; pēc stabilizācijas aukstumā pārbaudi ar CO₂ mērījumu." : "tuvu mērķim, ja dzesēšanas laikā neieplūst/neizplūst gāze un nerodas papildu CO₂.";
+  const warmReference = plan.preCoolGaugeBar == null ? "—" : `${number(plan.preCoolGaugeBar, 2)} bar(g)`;
+  const risks = [];
+  if (plan.residualGravityPoints == null) risks.push("nav salīdzināma FG");
+  else if (plan.residualGravityPoints > 0) risks.push(`līdz FG vēl ${number(plan.residualGravityPoints, 0)} blīvuma punkti`);
+  if (!plan.latest.co2MeasurementMethod?.trim()) risks.push("nav norādīta CO₂ mērīšanas metode");
+  if (plan.uncertain && !risks.length) risks.push("iespējams Dry Hop/hop-creep");
+  const risk = plan.uncertain ? `<p><b>Šim brīdim nav automātiskas spiediena komandas:</b> ${escapeHtml(risks.join("; "))}. Papildu rūgšana var radīt CO₂ pēc šīs prognozes.</p>` : "";
+  return `<div class="carbonation-equilibrium co2-cooling">
+    <strong>Dzesēšanas masas bilances prognoze uz ${number(plan.targetTemperatureC, 1)} °C</strong>
+    <p><b>Aukstā fāze:</b> ${number(plan.target, 1)} vol mērķim līdzsvara atsauce ir <b>${number(plan.coldTargetPressure, 2)} bar(g)</b> pie ${number(plan.targetTemperatureC, 1)} °C. Tā ir aukstas, stabilas tvertnes atsauce — nevis siltas spundes iestatījums.</p>
+    <p><b>No aktuālā mērījuma:</b> slēgtā tvertnē prognozēti ${prediction} pie ${number(plan.targetTemperatureC, 1)} °C — ${state}</p>
+    <p><b>Salīdzināšanai siltajā fāzē:</b> ja tvertne vispirms ir līdzsvarā pie ${number(plan.latest.temperature, 1)} °C un pēc tam tiek hermētiski atdzesēta bez papildu CO₂ rašanās, tai pašai kopējai CO₂ masai atbilst apmēram <b>${warmReference}</b>. Tas nav “uzgriez spundi uz šo skaitli” norādījums: pasīva spunde tikai nolaiž pārspiedienu, tā CO₂ nepievada.</p>
+    ${risk}<span>Pieņēmumi: ${escapeHtml(plan.assumptions)}. Ja tvertnei ir pieslēgts aktīvs CO₂ regulators, šī slēgtās tvertnes prognoze nav piemērojama.</span>
+  </div>`;
+}
+
+function overcarbonationCard(batch, data, coolingPlan = null) {
   const { actual, target, difference, temperature, pressure, reference, hasMethod, outOfDate, measured, pressureRelation } = data;
   const number = formatCarbonationNumber;
   const formattedPressure = pressure == null ? "nav reģistrēts" : `${number(pressure, 2)} bar(g)`;
@@ -1280,7 +1309,7 @@ function overcarbonationCard(batch, data) {
   else if (!hasMethod || outOfDate) next = "Pirms regulēšanas atkārtoti izmēri izšķīdušo CO₂, alus temperatūru un galvas telpas spiedienu vienlaikus. Norādi arī CO₂ mērīšanas metodi.";
   else if (reference != null && reference >= 2) next = "Aprēķinātā atsauce sasniedz vai pārsniedz lietotnes robežu. Neizmanto to kā darba spiedienu; pārbaudi aprīkojuma dokumentāciju un brūža procedūru.";
   else if (reference == null || pressure == null) next = "No šiem datiem nevar izvērtēt regulēšanu. Pārbaudi alus temperatūru un nolasi galvas telpas manometru; neizmanto zemāk novietota šķidruma manometra rādījumu.";
-  else if (pressureRelation === "above") next = "Ja galvas telpas spiediens tiešām ir virs atsauces, pēc brūža procedūras to kontrolēti samazini līdz mērķa līdzsvara spiedienam, izmantojot šim nolūkam paredzēto pretspiediena vārstu. Neizmanto avārijas drošības vārstu regulēšanai.";
+  else if (pressureRelation === "above") next = coolingPlan?.coolingStarted ? "Dzesēšana jau ir sākta. Neuzstādi siltas fāzes spiedienu uz aukstās fāzes atsauci. Stabilizē temperatūru, vienlaikus atkārtoti izmēri izšķīdušo CO₂, temperatūru un galvas telpas spiedienu; tikai pēc brūža apstiprinātas procedūras koriģē CO₂." : "Pirms dzesēšanas pārbaudi dzesēšanas masas bilanci zemāk. Ja nepieciešama gāzes novadīšana, izmanto tikai brūža apstiprinātu kontrolētu procedūru un pēc stabilizācijas atkārtoti mēri CO₂; neizmanto avārijas drošības vārstu regulēšanai.";
   else next = "Nolasītais spiediens jau ir pie mērķa atsauces vai zem tās. Šī mērījuma dēļ vien spiedienu vēl vairāk nesamazini. Saglabā stabilu temperatūru un atkārtoti izmēri izšķīdušo CO₂.";
   const stamp = new Intl.DateTimeFormat("lv-LV", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Riga" }).format(new Date(measured.measuredAt));
   return `<div class="carbonation-equilibrium co2-excess">

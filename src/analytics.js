@@ -128,6 +128,104 @@ export function pureCo2EquilibriumGaugeBar(temperatureC, targetVolumes, altitude
   return gaugePsi * 0.0689476;
 }
 
+const CO2_MOLAR_MASS_KG = 0.04401;
+const GAS_CONSTANT = 8.314462618;
+// A CO₂ "volume" is one litre of CO₂ per litre of beer at standard conditions.
+// This is intentionally an estimate for planning, not a replacement for CBox.
+const CO2_KG_PER_LITER_AT_STP = 0.001977;
+
+function atmosphericPressureBar(altitudeMeters = 0) {
+  const altitude = Number(altitudeMeters);
+  const safeAltitude = Number.isFinite(altitude) ? Math.max(-500, Math.min(8_000, altitude)) : 0;
+  return 1.01325 * ((1 - (2.25577e-5 * safeAltitude)) ** 5.25588);
+}
+
+function headspaceCo2MassKg(temperatureC, gaugeBar, headspaceLiters, altitudeMeters = 0) {
+  const temperatureK = Number(temperatureC) + 273.15;
+  const gauge = Number(gaugeBar);
+  const headspaceM3 = Number(headspaceLiters) / 1000;
+  if (!Number.isFinite(temperatureK) || temperatureK <= 0 || !Number.isFinite(gauge) || gauge < 0 || !Number.isFinite(headspaceM3) || headspaceM3 < 0) return null;
+  const absolutePa = (atmosphericPressureBar(altitudeMeters) + gauge) * 100_000;
+  return (absolutePa * headspaceM3 * CO2_MOLAR_MASS_KG) / (GAS_CONSTANT * temperatureK);
+}
+
+function dissolvedCo2MassKg(volumes, beerLiters) {
+  const co2Volumes = Number(volumes);
+  const liters = Number(beerLiters);
+  return Number.isFinite(co2Volumes) && co2Volumes >= 0 && Number.isFinite(liters) && liters > 0
+    ? co2Volumes * liters * CO2_KG_PER_LITER_AT_STP
+    : null;
+}
+
+function totalMassAtEquilibrium(temperatureC, volumes, beerLiters, headspaceLiters, altitudeMeters = 0) {
+  const pressure = pureCo2EquilibriumGaugeBar(temperatureC, volumes, altitudeMeters);
+  const dissolved = dissolvedCo2MassKg(volumes, beerLiters);
+  const headspace = pressure == null ? null : headspaceCo2MassKg(temperatureC, pressure, headspaceLiters, altitudeMeters);
+  return dissolved == null || headspace == null ? null : dissolved + headspace;
+}
+
+function solveVolumeForTotalMass(totalMassKg, temperatureC, beerLiters, headspaceLiters, altitudeMeters = 0) {
+  const lower = 2;
+  const upper = 3.1;
+  const lowerMass = totalMassAtEquilibrium(temperatureC, lower, beerLiters, headspaceLiters, altitudeMeters);
+  const upperMass = totalMassAtEquilibrium(temperatureC, upper, beerLiters, headspaceLiters, altitudeMeters);
+  if (lowerMass == null || upperMass == null || totalMassKg < lowerMass || totalMassKg > upperMass) return null;
+  let lo = lower;
+  let hi = upper;
+  for (let step = 0; step < 42; step += 1) {
+    const middle = (lo + hi) / 2;
+    const middleMass = totalMassAtEquilibrium(temperatureC, middle, beerLiters, headspaceLiters, altitudeMeters);
+    if (middleMass == null) return null;
+    if (middleMass < totalMassKg) lo = middle;
+    else hi = middle;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Closed-vessel cooling estimate. It is deliberately conditional: no external
+ * CO₂ addition, no venting after the initial state, pure CO₂ headspace, and no
+ * meaningful fermentation or hop-creep gas production during cooling.
+ */
+export function carbonationCoolingPlan(batch, configuration = {}, { targetTemperatureC = 0.5 } = {}) {
+  const latest = usableMeasurements(batch).at(-1);
+  const beerLiters = Number(configuration.beerVolumeLiters);
+  const headspaceLiters = Number(configuration.headspaceLiters);
+  const altitude = Number(configuration.altitudeMeters) || 0;
+  const target = Number(batch.co2Target);
+  const temperature = Number(latest?.temperature);
+  const pressure = Number(latest?.pressure);
+  const actualCo2 = Number(latest?.co2Vol);
+  const method = latest?.co2MeasurementMethod?.trim();
+  const terminalGravity = Number(configuration.confirmedTerminalGravity);
+  const hasCoreData = [beerLiters, headspaceLiters, target, temperature, pressure, actualCo2]
+    .every(Number.isFinite) && beerLiters > 0 && headspaceLiters >= 0 && target >= 2 && target <= 3.1
+    && temperature >= 0 && temperature <= 26.7 && pressure >= 0 && actualCo2 >= 0;
+  if (!hasCoreData) return { ready: false, latest, reason: "vajag vienā mērījumā CO₂, temperatūru un galvas telpas spiedienu" };
+
+  const coldTargetPressure = pureCo2EquilibriumGaugeBar(targetTemperatureC, target, altitude);
+  const targetFinalMass = totalMassAtEquilibrium(targetTemperatureC, target, beerLiters, headspaceLiters, altitude);
+  const preCoolEquilibriumVolumes = targetFinalMass == null ? null
+    : solveVolumeForTotalMass(targetFinalMass, temperature, beerLiters, headspaceLiters, altitude);
+  const preCoolGaugeBar = preCoolEquilibriumVolumes == null ? null
+    : pureCo2EquilibriumGaugeBar(temperature, preCoolEquilibriumVolumes, altitude);
+  const currentDissolved = dissolvedCo2MassKg(actualCo2, beerLiters);
+  const currentHeadspace = headspaceCo2MassKg(temperature, pressure, headspaceLiters, altitude);
+  const predictedColdVolumes = currentDissolved == null || currentHeadspace == null ? null
+    : solveVolumeForTotalMass(currentDissolved + currentHeadspace, targetTemperatureC, beerLiters, headspaceLiters, altitude);
+  const residualGravityPoints = Number.isFinite(terminalGravity) && Number.isFinite(Number(latest?.gravity))
+    ? Math.max(0, Number(latest.gravity) - terminalGravity)
+    : null;
+  const coolingStarted = (batch.actions || []).some((action) => action.type === "cool");
+  const uncertain = !method || residualGravityPoints == null || residualGravityPoints > 0 || Boolean(batch.hasDryHop);
+  return {
+    ready: coldTargetPressure != null && targetFinalMass != null,
+    latest, target, targetTemperatureC, coldTargetPressure, preCoolGaugeBar, preCoolEquilibriumVolumes,
+    predictedColdVolumes, residualGravityPoints, coolingStarted, uncertain,
+    assumptions: "slēgta tvertne, tīrs CO₂ galvas telpā, bez ārēja CO₂ pievada, bez vēdināšanas un bez papildus fermentācijas dzesēšanas laikā",
+  };
+}
+
 export function carbonationReadiness(batch, configuration = {}) {
   const latest = usableMeasurements(batch).at(-1);
   const blockers = [];

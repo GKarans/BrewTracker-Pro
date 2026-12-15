@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { averageCurve, carbonationAdjustment, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
+import { averageCurve, carbonationAdjustment, carbonationCoolingPlan, carbonationReadiness, fermentationMetrics, pureCo2EquilibriumGaugeBar, seriesForBatch } from "../src/analytics.js";
 
 const batch = (id, measurements, extra = {}) => ({ id, brewDate: "2026-11-01", fgTarget: 1012, co2Target: 2.4, hasDryHop: false, measurements, ...extra });
 const measurement = (day, gravity, extra = {}) => ({ measuredAt: `2026-11-${String(day + 1).padStart(2, "0")}T08:00:00Z`, gravity, ph: 4.4, temperature: 17, pressure: .7, ...extra });
@@ -46,6 +46,18 @@ describe("fermentation analysis", () => {
       hardwareMaxBar: 2, prvLimitBar: 2, deviceLimitBar: 2, pressureBasis: "gauge", altitudeMeters: 15,
     });
     expect(result.equilibriumGaugeBar).toBeGreaterThan(1);
+    expect(result.setpoint).toBeUndefined();
+  });
+  it("keeps the cold equilibrium reference separate from a closed-vessel cooling estimate", () => {
+    const result = carbonationCoolingPlan(batch("cooling", [measurement(1, 1008, {
+      temperature: 16.9, pressure: 1.5, co2Vol: 2.4, co2MeasurementMethod: "CBox",
+    })]), {
+      confirmedTerminalGravity: 1008, beerVolumeLiters: 3700, headspaceLiters: 675, altitudeMeters: 15,
+    });
+    expect(result.ready).toBe(true);
+    expect(result.coldTargetPressure).toBeCloseTo(0.54, 1);
+    expect(result.preCoolGaugeBar).toBeGreaterThan(result.coldTargetPressure);
+    expect(result.predictedColdVolumes).not.toBeNull();
     expect(result.setpoint).toBeUndefined();
   });
   it("blocks advisory when a CO2 value has no method on the measurement", () => {
