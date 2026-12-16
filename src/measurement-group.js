@@ -1,8 +1,9 @@
 import { measurementWorkFields, sortMeasurements, rigaDateKey } from './record-entry.js';
+import { normalizeDecimalInput } from './numeric-input.js';
 
 export function normalizeReading(data) {
   for (const key of ['gravity','ph','temperature','pressure','co2Vol']) {
-    const raw = String(data[key] ?? '').trim().replace(',', '.');
+    const raw = normalizeDecimalInput(data[key]);
     if ((!raw && ['gravity','ph','temperature'].includes(key)) || (raw && !/^-?\d+(\.\d+)?$/.test(raw)))
       throw new Error('Pārbaudi skaitļus un decimālatdalītājus.');
     data[key] = raw;

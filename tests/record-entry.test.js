@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchYearForDate, measurementContext, measurementWorkFields, nextBatchSequence, sortMeasurements } from "../src/record-entry.js";
+import { batchYearForDate, formatMeasurementGap, measurementContext, measurementWorkFields, nextBatchSequence, sortMeasurements } from "../src/record-entry.js";
 import { detectMeasurementWarnings, formatBatchNumber } from "../src/domain.js";
 
 describe("manual brewery records", () => {
@@ -28,6 +28,19 @@ describe("manual brewery records", () => {
     expect(reference).toBe(latest);
     expect(detectMeasurementWarnings(historical, previous, [base, latest], { latest: reference, now: new Date(latest.measuredAt) }).map((notice) => notice.code)).toEqual(["timestamp_old"]);
     expect(sortMeasurements([latest, base, historical])).toEqual([base, historical, latest]);
+  });
+
+  it("selects the immediately preceding reading at the chosen time and reports the gap", () => {
+    const older = { id: "older", measuredAt: "2026-12-08T08:00:00Z", gravity: 1018, ph: null, temperature: 17, pressure: null };
+    const middle = { id: "middle", measuredAt: "2026-12-09T08:00:00Z", gravity: 1014, ph: 4.4, temperature: null, pressure: 0.6 };
+    const latest = { id: "latest", measuredAt: "2026-12-10T08:00:00Z", gravity: 1010 };
+    const context = measurementContext({ measurements: [latest, older, middle] }, "2026-12-09T20:30:00Z");
+    expect(context.previous).toBe(middle);
+    expect(context.latest).toBe(latest);
+    expect(formatMeasurementGap(context.elapsedMs)).toBe("12 h 30 min");
+    expect(context.previous.ph).toBe(4.4);
+    expect(context.previous.temperature).toBeNull();
+    expect(formatMeasurementGap(null)).toBeNull();
   });
 
   it("uses the actual brew year, including when a previous year's date is chosen", () => {

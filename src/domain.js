@@ -1,3 +1,5 @@
+import { parseDecimalInput } from "./numeric-input.js";
+
 export const BATCH_STATUS = Object.freeze({
   ACTIVE: "active",
   DRY_HOP: "dry_hop",
@@ -115,8 +117,11 @@ export function formatBatchNumber(year, sequence, fermenterNumber) {
 }
 
 export function validateGravity(value, required = true) {
-  if ((value === "" || value == null) && !required) return null;
-  const number = Number(value);
+  const normalized = value == null ? "" : String(value).trim().replace(",", ".");
+  if (!normalized && !required) return null;
+  const specificGravity = /^[01]\.\d{3}$/.test(normalized);
+  const parsed = parseDecimalInput(value, required);
+  const number = specificGravity ? Math.round(parsed * 1000) : parsed;
   if (!Number.isInteger(number) || number < 950 || number > 1200) {
     throw new Error("Blīvumam jābūt veselam skaitlim no 950 līdz 1200, piemēram, 1056.");
   }
@@ -124,8 +129,8 @@ export function validateGravity(value, required = true) {
 }
 
 export function validatePh(value, required = true) {
-  if ((value === "" || value == null) && !required) return null;
-  const number = Number(value);
+  const number = parseDecimalInput(value, required);
+  if (number == null) return null;
   if (!Number.isFinite(number) || number < 0 || number > 14) {
     throw new Error("pH jābūt skaitlim no 0 līdz 14.");
   }
@@ -133,8 +138,8 @@ export function validatePh(value, required = true) {
 }
 
 export function validateTemperature(value, required = true) {
-  if ((value === "" || value == null) && !required) return null;
-  const number = Number(value);
+  const number = parseDecimalInput(value, required);
+  if (number == null) return null;
   if (!Number.isFinite(number) || number < -5 || number > 50) {
     throw new Error("Temperatūrai jābūt no -5 līdz 50 °C.");
   }
@@ -142,8 +147,8 @@ export function validateTemperature(value, required = true) {
 }
 
 export function validatePressure(value, required = false) {
-  if ((value === "" || value == null) && !required) return null;
-  const number = Number(value);
+  const number = parseDecimalInput(value, required);
+  if (number == null) return null;
   if (!Number.isFinite(number) || number < 0 || number > 2) {
     throw new Error("Spiedienam jābūt no 0 līdz 2 bar. Virs 2 bar mērījumu saglabāt nedrīkst.");
   }
@@ -151,8 +156,8 @@ export function validatePressure(value, required = false) {
 }
 
 export function validateCo2(value, required = false) {
-  if ((value === "" || value == null) && !required) return null;
-  const number = Number(value);
+  const number = parseDecimalInput(value, required);
+  if (number == null) return null;
   if (!Number.isFinite(number) || number < 0 || number > 5) {
     throw new Error("CO₂ jābūt no 0 līdz 5 vol.");
   }

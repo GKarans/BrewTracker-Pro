@@ -17,7 +17,8 @@ describe("procesa ieteikumi", () => {
   });
   it("validē blīvuma formātu", () => {
     expect(validateGravity("1056")).toBe(1056);
-    expect(() => validateGravity("1.056")).toThrow();
+    expect(validateGravity("1.056")).toBe(1056);
+    expect(validateGravity("1,056")).toBe(1056);
   });
   it("prasa dienas mērījumu, ja šodien tāda nav", () => {
     const batch = { status: BATCH_STATUS.ACTIVE, spundGravity: 1026, hasDryHop: false, coolingGravity: 1018, fgTarget: 1012, actions: [], packagingRuns: [], measurements: [{ gravity: 1040, measuredAt: "2026-11-22T10:00:00" }] };

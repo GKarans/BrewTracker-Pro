@@ -38,8 +38,21 @@ export function sortMeasurements(measurements) {
 export function measurementContext(batch, measuredAt) {
   const sorted = sortMeasurements(batch.measurements);
   const time = Date.parse(measuredAt);
+  const previous = sorted.filter((item) => Date.parse(item.measuredAt) < time).at(-1) || null;
+  const previousTime = previous ? Date.parse(previous.measuredAt) : NaN;
   return {
-    previous: sorted.filter((item) => Date.parse(item.measuredAt) <= time).at(-1) || null,
+    previous,
     latest: sorted.at(-1) || null,
+    elapsedMs: previous && Number.isFinite(time) && Number.isFinite(previousTime) ? time - previousTime : null,
   };
+}
+
+export function formatMeasurementGap(elapsedMs) {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 1) return "mazāk par minūti";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const remainder = minutes % 60;
+  return [days ? `${days} d.` : "", hours ? `${hours} h` : "", remainder ? `${remainder} min` : ""].filter(Boolean).join(" ");
 }

@@ -19,7 +19,7 @@ import { ANALYSIS_METRICS, averageCurve, carbonationAdjustment, carbonationCooli
 import { parseBeerSmithUpload } from "./beersmith-import.js";
 import { BACKUP_SCHEMA_VERSION, EXPORT_TABLES, canonicalJson, archivePayload, createBackupArchive, downloadText, toCsv, validateBackupArchive } from "./backup.js";
 import { openBatchPdfReport } from "./batch-report.js";
-import { batchYearForDate, measurementContext, nextBatchSequence, rigaDateKey, sortMeasurements } from "./record-entry.js";
+import { batchYearForDate, formatMeasurementGap, measurementContext, nextBatchSequence, rigaDateKey, sortMeasurements } from "./record-entry.js";
 
 const app = document.querySelector("#app");
 const icons = {
@@ -859,11 +859,24 @@ function batchDetail() {
       lastMeasurementNotice = "";
     }
   }
-  const latest = sortMeasurements(batch.measurements).at(-1);
-  if (measurementForm && latest) {
-    const measured = new Date(latest.measuredAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga", hourCycle: "h23", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-    const values = [["Blīvums", latest.gravity], ["pH", latest.ph], ["°C", latest.temperature], ["bar", latest.pressure], ["CO₂ vol", latest.co2Vol]];
-    measurementForm.insertAdjacentHTML("beforebegin", `<aside class="previous-measurement" aria-label="Iepriekšējais mērījums"><strong>Iepriekšējais mērījums · ${escapeHtml(measured)}</strong><dl>${values.map(([label, value]) => `<div><dt>${label}</dt><dd>${value == null ? "—" : escapeHtml(value)}</dd></div>`).join("")}</dl><small>Tikai atsauce — jaunā mērījuma lauki netiek aizpildīti. Atpakaļdatētam ierakstam pārbaude izmanto tā laika iepriekšējo mērījumu.</small></aside>`);
+  if (measurementForm) {
+    const contextPanel = document.createElement("aside");
+    contextPanel.className = "previous-measurement";
+    contextPanel.setAttribute("aria-label", "Iepriekšējais mērījums izvēlētajā laikā");
+    measurementForm.before(contextPanel);
+    const refreshContext = () => {
+      const { previous, elapsedMs } = measurementContext(batch, fields.measuredAt.value);
+      if (!previous) {
+        contextPanel.innerHTML = "<strong>Šajā laikā iepriekšēju mērījumu nav</strong><p>Salīdzinājumam pieejamie dati netiks aizvietoti ar pieņēmumiem.</p>";
+        return;
+      }
+      const measured = new Date(previous.measuredAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga", hourCycle: "h23", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const values = [["Blīvums", previous.gravity, ""], ["pH", previous.ph, ""], ["Temperatūra", previous.temperature, " °C"], ["Spiediens", previous.pressure, " bar"]];
+      const gap = formatMeasurementGap(elapsedMs);
+      contextPanel.innerHTML = `<strong>Iepriekšējais mērījums · ${escapeHtml(measured)}</strong><small>Laika starpība: ${escapeHtml(gap || "nav aprēķināma")}</small><dl>${values.map(([label, value, unit]) => `<div><dt>${label}</dt><dd>${value == null ? "Nav mērīts" : `${escapeHtml(value)}${unit}`}</dd></div>`).join("")}</dl><small>Tikai atsauce — jaunā mērījuma lauki netiek aizpildīti. Atpakaļdatētam ierakstam rādīts mērījums, kas veikts pirms izvēlētā laika.</small>`;
+    };
+    fields.measuredAt.addEventListener("input", refreshContext);
+    refreshContext();
   }
 }
 
