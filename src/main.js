@@ -4,7 +4,13 @@ import { normalizeReading, prepareGroup, projectGroup } from "./measurement-grou
 import { orderActiveTanks } from "./tank-priority.js";
 import { clearSubmittedDraft } from "./store.js";
 import { archiveRejected, showRejected, mountMeasurementDraft, flushMeasurementDraft } from "./measurement-drafts.js";
-import { icons, createElement } from "lucide";
+import {
+  ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
+  CheckCheck, ChevronRight, CircleCheck, CircleCheckBig, createElement, Download,
+  FileDown, Files, Gauge, History, KeyRound, LayoutDashboard, LayoutGrid, List,
+  ListTodo, PackageCheck, Plus, Save, Settings, ShieldCheck, Sparkles, Trash2,
+  TriangleAlert, Undo2, Upload, UserPlus, UserRound, X,
+} from "lucide";
 import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
@@ -16,6 +22,13 @@ import { openBatchPdfReport } from "./batch-report.js";
 import { batchYearForDate, measurementContext, nextBatchSequence, rigaDateKey, sortMeasurements } from "./record-entry.js";
 
 const app = document.querySelector("#app");
+const icons = {
+  ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
+  CheckCheck, ChevronRight, CircleCheck, CircleCheckBig, Download, FileDown, Files,
+  Gauge, History, KeyRound, LayoutDashboard, LayoutGrid, List, ListTodo, PackageCheck,
+  Plus, Save, Settings, ShieldCheck, Sparkles, Trash2, TriangleAlert, Undo2, Upload,
+  UserPlus, UserRound, X,
+};
 let state = await loadState();
 let route = new URLSearchParams(location.search).get("route") === "tasks" ? "tasks" : "dashboard";
 let selectedBatchId = null;
@@ -1682,6 +1695,7 @@ async function importBeerSmithHistoryFile(file) {
     return;
   }
   try {
+    const { parseBeerSmithUpload } = await import("./beersmith-import.js");
     const payload = await parseBeerSmithUpload(file);
     if (payload?.schema !== "brewtracker-beersmith-history-v1" || !Array.isArray(payload?.batches)) {
       throw new Error("Fails nav atpazīstams BeerSmith imports.");
@@ -1823,7 +1837,7 @@ document.addEventListener("click", async (event) => {
     const beer = state.beerTypes.find((item) => item.id === batch?.beerTypeId);
     if (!batch || !beer) { alert("Partijas dati PDF atskaitei nav pieejami."); return; }
     const historical = comparableBatches(state.batches, beer.id);
-    try { openBatchPdfReport({ batch, beer, historicalBatches: historical, operators: state.operators }); }
+    try { const { openBatchPdfReport } = await import("./batch-report.js"); openBatchPdfReport({ batch, beer, historicalBatches: historical, operators: state.operators }); }
     catch (error) { alert(error.message); }
     return;
   }
