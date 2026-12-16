@@ -1,4 +1,5 @@
 import "./styles.css";
+import { enhanceAccessibleUi } from "./ui-foundation.js";
 import { icons, createElement } from "lucide";
 import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
 import { loadState, saveState } from "./store.js";
@@ -20,6 +21,8 @@ let brewery = null;
 let operatorUnlocked = false;
 let requestedWorkItemId = new URLSearchParams(location.search).get("work");
 let selectedAnalysisBeerId = null;
+let tankFilter = "all";
+let tankView = "cards";
 
 const OPERATOR_ID_SESSION_KEY = "brewtracker-operator-id";
 const OPERATOR_TOKEN_SESSION_KEY = "brewtracker-operator-session";
@@ -603,12 +606,24 @@ function shell(content, title = "BrewTracker") {
     const field = advisoryMethod.closest(".field");
     field.innerHTML = "<label>CO₂ mērījuma metode</label><p class=\"field-hint\">Metodi ieraksti pie jaunākā CO₂ mērījuma, nevis šeit.</p>";
   }
+  enhanceAccessibleUi(app);
 }
 
 function dashboard() {
   const batches = activeBatches();
   const readyCount = FERMENTERS.filter((tank) => tank.type === "fermenter" && !vesselIsOccupied(tank.number) && vesselIsReady(tank.number)).length;
-  shell(`<main><section class="page-heading"><div><p class="eyebrow">Fermentācijas pārskats</p><h1>Kas jādara šodien?</h1></div><button class="primary" data-action="new-batch">${icon("Plus")} Jauna partija</button></section><section class="summary"><article><strong>${batches.length}</strong><span>aktīvas partijas</span></article><article><strong>${readyCount}</strong><span>gatavas tvertnes</span></article><article><strong>${batches.filter((batch) => getRecommendedAction(batch).tone === "urgent").length}</strong><span>steidzamas darbības</span></article></section><section class="tank-grid">${FERMENTERS.map((tank) => tankCard(tank.number)).join("")}</section></main>`, "BrewTracker Pro");
+  const taskCount = dailyTaskItems().length;
+  const groups = { active: [], ready: [], dirty: [], brite: [] };
+  for (const tank of FERMENTERS) {
+    const group = tank.type === "brite" ? "brite" : vesselIsOccupied(tank.number) ? "active" : vesselIsReady(tank.number) ? "ready" : "dirty";
+    groups[group].push(tank);
+  }
+  const dueByBatch = new Set(dailyTaskItems().map((task) => task.batch?.id));
+  const urgent = (tank) => batches.some((batch) => batch.fermenterNumber === tank.number && !batch.fermenterReleasedAt && dueByBatch.has(batch.id));
+  groups.active.sort((a, b) => Number(urgent(b)) - Number(urgent(a)) || a.number - b.number);
+  const labels = { all: "Visas", active: "Aktīvās", ready: "Gatavās", dirty: "Mazgājamās", brite: "Dzidra" };
+  const sections = Object.entries(groups).filter(([key]) => tankFilter === "all" || tankFilter === key).map(([key, tanks]) => tanks.length ? `<section class="tank-section ${key}"><h2>${labels[key]} <span>${tanks.length}</span></h2><div class="tank-grid ${tankView === "list" ? "tank-list" : ""}">${tanks.map((tank) => tankCard(tank.number)).join("")}</div></section>` : "").join("");
+  shell(`<main><section class="page-heading"><div><p class="eyebrow">Fermentācijas pārskats · ${formatDate(today())}</p><h1>Kas jādara šodien?</h1></div><button class="primary" data-action="new-batch" aria-label="Sākt jaunu partiju">${icon("Plus")} Jauna partija</button></section><section class="summary"><article><strong>${batches.length}</strong><span>aktīvas partijas</span></article><article><strong>${readyCount}</strong><span>gatavas fermentācijas tvertnes</span></article><article><strong>${groups.dirty.length}</strong><span>mazgājamas fermentācijas tvertnes</span></article></section><button class="dashboard-work secondary" data-show-daily-tasks>${icon("ListTodo")} ${taskCount ? `${taskCount} šodienas un kavētie darbi — atvērt` : "Šodien nav neizpildītu darbu"}</button><div class="tank-toolbar"><div class="tank-filters" role="group" aria-label="Tvertņu filtrs">${Object.entries(labels).map(([key, label]) => `<button class="secondary" data-tank-filter="${key}" aria-pressed="${tankFilter === key}">${label} ${key === "all" ? FERMENTERS.length : groups[key].length}</button>`).join("")}</div><div class="tank-view" role="group" aria-label="Tvertņu attēlojums"><button class="secondary" data-tank-view="cards" aria-pressed="${tankView === "cards"}" aria-label="Kartītes">${icon("LayoutGrid")}</button><button class="secondary" data-tank-view="list" aria-pressed="${tankView === "list"}" aria-label="Saraksts">${icon("List")}</button></div></div>${sections || '<p class="empty-state">Šajā grupā tvertņu nav.</p>'}</main>`, "BrewTracker Pro");
 }
 
 function tankCard(number) {
@@ -736,6 +751,13 @@ function batchDetail() {
   }
   const heroActions = app.querySelector(".hero-actions");
   if (heroActions) heroActions.insertAdjacentHTML("afterbegin", `<button class="secondary" data-open-carbonation-advisor="${batch.id}">${icon("Gauge", 17)} CO₂ padomdevējs</button>`);
+  const measurementForm = app.querySelector("#measurement-form");
+  const latest = sortMeasurements(batch.measurements).at(-1);
+  if (measurementForm && latest) {
+    const measured = new Date(latest.measuredAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga", hourCycle: "h23", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const values = [["Blīvums", latest.gravity], ["pH", latest.ph], ["°C", latest.temperature], ["bar", latest.pressure], ["CO₂ vol", latest.co2Vol]];
+    measurementForm.insertAdjacentHTML("beforebegin", `<aside class="previous-measurement" aria-label="Iepriekšējais mērījums"><strong>Iepriekšējais mērījums · ${escapeHtml(measured)}</strong><dl>${values.map(([label, value]) => `<div><dt>${label}</dt><dd>${value == null ? "—" : escapeHtml(value)}</dd></div>`).join("")}</dl><small>Tikai atsauce — jaunā mērījuma lauki netiek aizpildīti. Atpakaļdatētam ierakstam pārbaude izmanto tā laika iepriekšējo mērījumu.</small></aside>`);
+  }
 }
 
 function deleteBatchDialog(batchId) {
@@ -1211,21 +1233,21 @@ async function ensureAcceptedWork(batchId, type) {
 
 function chartSvg(seriesList, average, metric) {
   const all = [...seriesList.flatMap((series) => series.points), ...average].filter((point) => point?.value != null);
-  if (all.length < 2) return `<div class="analysis-no-data">Nav pietiekamu ${escapeHtml(ANALYSIS_METRICS[metric].label)} mērījumu līknei.</div>`;
-  const min = Math.min(...all.map((point) => point.value));
-  const max = Math.max(...all.map((point) => point.value));
+  if (!all.length) return `<div class="analysis-no-data">Nav ${escapeHtml(ANALYSIS_METRICS[metric].label)} mērījumu.</div>`;
+  const band = average.filter((point) => point.count >= 5 && point.lower != null);
+  const min = Math.min(...all.map((point) => point.value), ...band.map((point) => point.lower));
+  const max = Math.max(...all.map((point) => point.value), ...band.map((point) => point.upper));
   const maxDay = Math.max(1, ...all.map((point) => point.day));
   const y = (value) => 100 - ((value - min) / Math.max(0.0001, max - min)) * 88 - 6;
   const line = (points) => points.map((point, index) => `${index ? "L" : "M"}${(point.day / maxDay) * 100} ${y(point.value)}`).join(" ");
-  const band = average.filter((point) => point.count >= 5 && point.lower != null);
   const bandPath = band.length > 1 ? `${line(band.map((point) => ({ ...point, value: point.upper })))} ${[...band].reverse().map((point) => `L${(point.day / maxDay) * 100} ${y(point.lower)}`).join(" ")} Z` : "";
   const precision = metric === "gravity" ? 0 : 2;
   const unit = ANALYSIS_METRICS[metric].unit ? ` ${ANALYSIS_METRICS[metric].unit}` : "";
   const observedPoints = seriesList.map((series, index) => series.points.map((point) => {
     const label = `${series.batchNumber}: ${point.day}. fermentācijas diena · ${point.value.toFixed(precision)}${unit}`;
-    return `<ellipse class="measurement-point ${index === seriesList.length - 1 ? "current" : ""}" cx="${(point.day / maxDay) * 100}" cy="${y(point.value)}" rx="0.43" ry="1.5"><title>${escapeHtml(label)}</title></ellipse>`;
+    return `<button type="button" class="chart-point ${index === seriesList.length - 1 ? "current" : ""}" style="left:${(point.day / maxDay) * 100}%;top:${y(point.value)}%" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
   }).join("")).join("");
-  return `<div class="analysis-chart" role="img" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series, index) => `<path class="batch-line ${index === seriesList.length - 1 ? "current" : ""}" d="${line(series.points)}"/>`).join("")}${average.length > 1 ? `<path class="average-line" d="${line(average)}"/>` : ""}${observedPoints}</svg><div class="chart-axis"><span class="chart-y-max">${max.toFixed(metric === "gravity" ? 0 : 1)}</span><span class="chart-y-min">${min.toFixed(metric === "gravity" ? 0 : 1)}</span><span class="chart-x-label">Fermentācijas diena 0–${maxDay}</span></div></div>`;
+  return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series, index) => `<path class="batch-line ${index === seriesList.length - 1 ? "current" : ""}" d="${line(series.points)}"/>`).join("")}${average.length > 1 ? `<path class="average-line" d="${line(average)}"/>` : ""}</svg>${observedPoints}</div><div class="chart-axis"><span class="chart-y-max">${max.toFixed(metric === "gravity" ? 0 : 1)}</span><span class="chart-y-min">${min.toFixed(metric === "gravity" ? 0 : 1)}</span><span class="chart-x-label">Fermentācijas diena 0–${maxDay}</span></div></div><p class="chart-readout" aria-live="polite">Pieskaries punktam vai uzved peli, lai redzētu mērījumu.</p>`;
 }
 
 function metricCard(metric, visibleBatches, allBatches) {
@@ -1599,6 +1621,10 @@ function render() {
 }
 
 document.addEventListener("click", async (event) => {
+  const filterButton = event.target.closest("[data-tank-filter]");
+  if (filterButton) { tankFilter = filterButton.dataset.tankFilter; render(); app.querySelector(`[data-tank-filter="${tankFilter}"]`)?.focus(); return; }
+  const viewButton = event.target.closest("[data-tank-view]");
+  if (viewButton) { tankView = viewButton.dataset.tankView; render(); app.querySelector(`[data-tank-view="${tankView}"]`)?.focus(); return; }
   if (event.target.closest("[data-auth-logout]")) {
     try {
       await revokeCurrentOperatorSession();
