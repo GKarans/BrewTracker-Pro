@@ -153,3 +153,5 @@ h1,h2,strong { font-family:Manrope,sans-serif; }h1{font-size:clamp(28px,4vw,42px
 .action-checks label.action-moment input { width:100%; min-width:0 }
 .action-checks label:has(input:not(:checked)) + .action-moment { display:none }
 #measurement-form .text-button[hidden] {display:none}
+.measurement-cards{display:none}.measurement-card{border:1px solid var(--border,#294638);border-radius:14px;padding:14px;margin:10px 0;background:#10271b}.measurement-card header,.measurement-card footer{display:flex;justify-content:space-between;align-items:center;gap:8px}.measurement-card header span{color:var(--muted)}.measurement-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.measurement-values span{background:#091b13;border-radius:9px;padding:10px;color:var(--muted)}.measurement-values b{display:block;color:var(--text,#eef7f0);font-size:1.1rem}.measurement-card footer{justify-content:flex-end;margin-top:12px}
+@media(max-width:700px){.measurement-cards{display:block}.table-wrap:has(table tbody tr td:nth-child(9)){display:none}}

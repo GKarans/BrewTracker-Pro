@@ -203,6 +203,16 @@ export async function deleteMeasurement(sessionToken, measurementId, expectedVer
   return throwOnError(result);
 }
 
+export async function editMeasurement(sessionToken, measurementId, expectedVersion, reason, item) {
+  if (!sessionToken) throw new Error("Operatora sesija nav pieejama mērījuma labošanai.");
+  return throwOnError(await supabase.rpc("edit_measurement_with_session", {
+    session_token:sessionToken,target_measurement_id:measurementId,expected_version:expectedVersion,
+    change_reason:reason,new_measured_at:item.measuredAt,new_gravity:item.gravity,new_ph:item.ph,
+    new_temperature:item.temperature,new_pressure:item.pressure,new_co2:item.co2Vol,
+    new_method:item.co2MeasurementMethod,new_note:item.note,
+  }));
+}
+
 function packagingPayload(item, batchId) {
   return {
     id: item.id, client_id: item.clientId || item.id, batch_id: batchId,
