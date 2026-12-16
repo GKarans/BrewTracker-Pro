@@ -38,4 +38,15 @@ Pilnais Goal paliek aktīvs. Neviens viss posms netiek uzskatīts par pabeigtu t
 - Chrome lokālajā vidē bez Supabase izveidota skaidri nosaukta testa partija “UI pārbaude — tikai lokāli”. Pārbaudīta lauku/piezīmes atjaunošana pēc aiziešanas no formas, saglabāšana lokālā rindā un melnraksta notīrīšana pēc saglabāšanas. Produkcijas dati nav izmantoti vai mainīti.
 - Ar šo partiju pārbaudīta arī iepriekšējā mērījuma atsauce un viena grafika punkta apaļā forma/nolasīšana pārlūkā.
 
-Atlikušās saglabāšanas prasības: atomisks vairāku darbību RPC, atsevišķi darbību laiki, vecāka mērījuma piesaiste, noraidītas bezsaistes rindas ierakstu atsevišķs atkopšanas žurnāls (nedrīkst pārrakstīt jaunāku melnrakstu), apgaita. Pilnā produkcijas sinhronizācija nav pārbaudīta.
+## 16.12.2026. · 2. posma saglabāšanas daļa
+
+- Viena nemainīga rindas vienība un viens save_measurement_group RPC vienam mērījumam ar 0–4 procesa darbībām. Katrai savs laiks Rīgā. Tukšs darbības laiks sakrīt ar mērījuma laiku. Iepriekšējo rindas ierakstu apstrāde saglabāta.
+- Pieņemšana pēc skaidra apstiprinājuma, arī vēl neieplānotam darbam. Mērījuma, darbību, darba pierādījumu un audita izmaiņas ir vienā transakcijā. Atkārtots identisks pieprasījums ar to pašu ID ir nekaitīgs. Mainītu saturu ar šo ID noraida.
+- Esoša mērījuma izvēle pēc laika un vērtībām saglabā tikai jaunu darbību ar sasaisti darba ierakstā. Dzēšot mērījumu, darbības paliek. Noraidījumi atkopjami atsevišķi partijas formā. Jaunāku melnrakstu sargā arī salīdzināšana pirms dzēšanas vienā IndexedDB transakcijā.
+- npm test — 88 testi 13 failos. npm run build — sekmīgs, Vite brīdinājums par 734,85 kB JS failu.
+- node scripts/test-measurement-group.mjs — visas migrācijas tukšā lokālā PGlite ar sintētisku auth.uid un lietotājiem. Pārbaudīta trīs darbību transakcija ar auditu, atcelšana kļūdas gadījumā, atkārtojums, cita satura noraidīšana, versijas, neatbilstošs darbs, nederīgs DH2, laiks, spiediens, CO₂ metode, anonīms lietotājs, sesija, operators, cita konta konteksts, esošs un dzēsts mērījums, labots mērījums ar agrāku datumu.
+- Lokāls Chrome 390 × 844, bloķēti ārējie pieprasījumi. Sintētiski dati, viena ievade ar vārstu un DH1, dzesēšana vēlāk pie tā paša mērījuma, rindā divi pieprasījumi, viens mērījums un trīs darbības. Simulēts noraidījums, atjaunošana tukšā formā, jaunāka melnraksta aizsardzība. Pārlūks un datubāze pārbaudīti atsevišķi.
+- Izlaišanai vajadzīga 202612160018_measurement_group.sql pirms jaunā klienta. Šajā solī nav publicēšanas, push vai izmaiņu attālajā Supabase.
+- Lunai vispirms pabeigt 2. posma mobilās vēstures kartītes un labojumu izvēlni, pēc tam 3. posma tvertņu prioritātes un apgaitu. Pilnais Goal paliek atvērts.
+
+Pilnā produkcijas sinhronizācija nav pārbaudīta.

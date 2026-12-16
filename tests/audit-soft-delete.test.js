@@ -39,7 +39,8 @@ describe("audited reversible history", () => {
     expect(sql).toContain("elsif entity_type = 'packagingCompletion'");
     expect(sql).toContain("rolls the whole operator action back");
     expect(sync).toContain('["processBundle", "packagingCompletion"]');
-    expect(main).toContain('entity: "processBundle"');
+    expect(main).toContain('prepareGroup(state,batch,measurement,entries)');
+    expect(sync).toContain('supabase.rpc("save_measurement_group"');
     expect(main).toContain('entity: "packagingCompletion"');
   });
 

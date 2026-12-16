@@ -34,7 +34,9 @@ export function clearMeasurementDraft(key) { return saveMeasurementDraft(key, nu
 
 export async function flushMeasurementDraft(form) {
   if (!form.dataset.draftKey) return;
-  await saveMeasurementDraft(form.dataset.draftKey, snapshotMeasurementForm(form));
+  const submitted = snapshotMeasurementForm(form);
+  await saveMeasurementDraft(form.dataset.draftKey, submitted);
+  return submitted;
 }
 
 export function mountMeasurementDraft(form, scope) {
@@ -52,6 +54,7 @@ export function mountMeasurementDraft(form, scope) {
   const changed = () => {
     edited = true;
     const currentRevision = ++revision;
+    form.dataset.revision=String(revision);
     discard.hidden = false;
     message.textContent = 'Saglabā melnrakstu…';
     saveMeasurementDraft(key, snapshotMeasurementForm(form)).then(() => {
@@ -76,12 +79,73 @@ export function mountMeasurementDraft(form, scope) {
   const load = snapshots.has(key) ? Promise.resolve(snapshots.get(key)) : readMeasurementDraft(key);
   load.then((draft) => {
     if (!draft?.values || edited || !form.isConnected) return;
-    for (const input of form.elements) {
-      if (!input.name) continue;
-      if (input.type === 'checkbox') input.checked = (draft.values[input.name] || []).includes(input.value);
-      else if (Object.hasOwn(draft.values, input.name)) input.value = draft.values[input.name];
-    }
+    applyValues(form,draft.values);
+    form.dispatchEvent(new Event("draft-loaded"));
     message.textContent = 'Atjaunots neiesniegts melnraksts. Pārbaudi datumu un vērtības pirms saglabāšanas.';
     discard.hidden = false;
   }).catch(() => { if (!edited) message.textContent = 'Neizdevās nolasīt melnrakstu. Jaunā ievade netiks aizstāta.'; });
+}
+
+export async function archiveRejected(event, reason) {
+  if (event.entity !== 'measurementGroup') return;
+  const key = 'rejected:' + event.draftKey;
+  const entries = await readMeasurementDraft(key) || [];
+  if (!entries.some(entry=>entry.id===event.id))
+    await writeMeasurementDraft(key,[...entries,{...event,reason}]);
+}
+
+export async function showRejected(form, reopen) {
+  const key = 'rejected:' + form.dataset.draftKey;
+  const entries = await readMeasurementDraft(key) || [];
+  for (const event of entries) {
+    const box=document.createElement('details');
+    box.className='full';
+    const title=document.createElement('summary');
+    title.textContent='Noraidīts ieraksts · '+new Date(event.createdAt).toLocaleString('lv-LV');
+    const info=document.createElement('p');
+    const {reading,actions}=event.payload;
+    info.textContent=[event.reason, reading && [reading.measuredAt,reading.gravity,'pH '+reading.ph,reading.temperature+' °C',
+      (reading.pressure??'—')+' bar',(reading.co2Vol??'—')+' vol',reading.co2MeasurementMethod,reading.note].join(' · '),
+      ...actions.map(a=>a.type+' '+new Date(a.performedAt).toLocaleString('lv-LV'))].filter(Boolean).join(' · ');
+    const restore=document.createElement('button');
+    restore.type='button';
+    restore.className='secondary';
+    restore.textContent=reading?'Atjaunot tukšā formā':'Pārskatīt darbību';
+    restore.onclick=async()=>{
+      if (!reading) return reopen(actions[0],event.measurementId);
+      const revision=form.dataset.revision;
+      if (await readMeasurementDraft(form.dataset.draftKey) || snapshots.get(form.dataset.draftKey) || !discardedOrEmpty(form)
+          || revision!==form.dataset.revision || !form.isConnected || form.inert) {
+        alert('Saglabā vai notīri pašreizējo melnrakstu pirms atjaunošanas.');
+        return;
+      }
+      form.reset();
+      applyValues(form,event.draft.values);
+      form.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.className='text-button';
+    remove.textContent='Dzēst no atkopšanas žurnāla';
+    remove.onclick=async()=>{
+      if (!confirm('Dzēst tikai šo noraidīto ierakstu no ierīces?')) return;
+      await writeMeasurementDraft(key,(await readMeasurementDraft(key)||[]).filter(e=>e.id!==event.id));
+      box.remove();
+    };
+    box.append(title,info,restore,remove);
+    form.prepend(box);
+  }
+}
+
+function applyValues(form,values) {
+  for (const input of form.elements) {
+    if (!input.name || input.disabled) continue;
+    if (input.type==='checkbox') input.checked=(values[input.name]||[]).includes(input.value);
+    else if (Object.hasOwn(values,input.name)) input.value=values[input.name];
+  }
+}
+
+function discardedOrEmpty(form) {
+  return [...form.elements].every(el=>!el.name || el.name==='measuredAt' ||
+    (el.type==='checkbox' ? !el.checked : !el.value));
 }

@@ -69,3 +69,16 @@ export async function writeMeasurementDraft(key, value) {
   if (value === null) await db.delete(STORE_NAME, key);
   else await db.put(STORE_NAME, value, key);
 }
+
+// Compare and delete in the same IndexedDB transaction. Another tab or a
+// newly mounted form may have written a replacement during the RPC.
+export async function clearSubmittedDraft(key, submitted) {
+  const db = await database();
+  const tx = db.transaction(STORE_NAME, "readwrite");
+  const current = await tx.store.get(key);
+  if (current?.updatedAt === submitted.updatedAt &&
+      JSON.stringify(current.values) === JSON.stringify(submitted.values)) {
+    await tx.store.delete(key);
+  }
+  await tx.done;
+}

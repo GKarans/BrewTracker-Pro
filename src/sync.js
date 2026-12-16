@@ -68,7 +68,7 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
       finishedAt: batch.finished_at,
       fermenterReleasedAt: batch.fermenter_released_at,
       version: batch.version || 1,
-      measurements: activeMeasurements.filter((item) => item.batch_id === batch.id).map((item) => { const linkedAction = activeActions.find((action) => action.id === item.process_action_id); return { id: item.id, version: item.version || 1, measuredAt: item.measured_at, createdAt: item.created_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), co2MeasurementMethod: item.co2_measurement_method || null, note: item.note || "", operatorId: item.operator_id, processActionId: item.process_action_id, actionType: linkedAction?.action_type || null, warningCodes: item.warning_codes || [], warningDetails: item.warning_details || [], anomalyConfirmedAt: item.anomaly_confirmed_at, anomalyReason: item.anomaly_reason, anomalyBaselineId: item.anomaly_baseline_measurement_id }; }),
+      measurements: activeMeasurements.filter((item) => item.batch_id === batch.id).map((item) => { const link = item.process_action_id || workItems.data.find(w=>w.linked_measurement_id===item.id && w.linked_action_id)?.linked_action_id; const linkedAction = activeActions.find((action) => action.id === link); return { id: item.id, version: item.version || 1, measuredAt: item.measured_at, createdAt: item.created_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), co2MeasurementMethod: item.co2_measurement_method || null, note: item.note || "", operatorId: item.operator_id, processActionId: link, actionType: linkedAction?.action_type || null, warningCodes: item.warning_codes || [], warningDetails: item.warning_details || [], anomalyConfirmedAt: item.anomaly_confirmed_at, anomalyReason: item.anomaly_reason, anomalyBaselineId: item.anomaly_baseline_measurement_id }; }),
       actions: activeActions.filter((item) => item.batch_id === batch.id).map((item) => ({ id: item.id, version: item.version || 1, type: item.action_type, performedAt: item.performed_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), note: item.note || "", operatorId: item.operator_id })),
       packagingRuns: activePackagingRuns.filter((item) => item.batch_id === batch.id).map((item) => ({ id: item.id, version: item.version || 1, clientId: item.client_id, runNumber: item.run_number, volumeTons: Number(item.volume_tons), sourceDrawnLiters: item.source_drawn_liters == null ? null : Number(item.source_drawn_liters), centrifugeLiters: item.centrifuge_liters == null ? null : Number(item.centrifuge_liters), briteReceivedLiters: item.brite_received_liters == null ? null : Number(item.brite_received_liters), packagedLiters: item.packaged_liters == null ? null : Number(item.packaged_liters), volumeOverrideReason: item.volume_override_reason || null, status: item.status, filteredAt: item.filtered_at, packagedAt: item.packaged_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), operatorId: item.operator_id })),
     })),
@@ -100,6 +100,14 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
 export async function syncEvent(state, event, breweryId, sessionToken) {
   if (!navigator.onLine) return false;
   if (!sessionToken || !event.operatorId) throw new Error("Operatora sesija nav pieejama sinhronizācijai.");
+  if (event.entity === "measurementGroup") {
+    const { reading, ...payload } = event.payload;
+    if (reading) payload.measurement = measurementPayload(reading, event.batchId, null, reading.actionType);
+    throwOnError(await supabase.rpc("save_measurement_group", {
+      session_token:sessionToken, expected_operator_id:event.operatorId, request_id:event.id, payload,
+    }));
+    return true;
+  }
   let payload;
   if (["processBundle", "packagingCompletion"].includes(event.entity)) {
     const batch = state.batches.find((item) => item.id === event.batchId);
