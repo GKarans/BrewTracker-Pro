@@ -329,6 +329,8 @@ Analīzes sadaļā katram alus tipam rāda:
 
 Tukšs mērījuma lauks līknē ir tukšums, nevis nulle. Vidējā līkne izmanto tikai reāli mērītus vai starp reāliem kaimiņpunktiem lineāri interpolējamus datus. Viena vēsturiska, kļūdaina vērtība var būtiski bojāt mazu paraugu; tādēļ kļūdaini mērījumi jāizlabo/dzēš, nevis jāatstāj.
 
+Grafiku pozīcijai ir atsevišķs `chartDay`: daļēja fermentācijas diena, aprēķināta no mērījuma faktiskā laika un `Europe/Riga` pusnakts. Esošais veselais `day` paliek analītikas grupēšanai un aprēķiniem, tāpēc fizikas/vidējo aprēķini nav mainīti. Vairāki mērījumi vienā dienā vairs nepārklājas. PDF izmanto to pašu pozīciju; drukāšanas stili atkārto tabulu galvenes.
+
 ## 14. Filtrācija, pildīšana un zudumi
 
 Zudumu ekrāna mērķis nav radīt nepatiesi precīzu bilanci. Galvenie rādītāji ir:
@@ -368,6 +370,8 @@ Katras partijas detaļā ir poga “PDF atskaite”. Tā atver drukai optimizēt
 - caur centrifūgu izgājušo daudzumu.
 
 PDF ir vadības un analīzes dokuments. Tas neatceļ darba instrukcijas, kvalitātes laboratorijas mērījumus vai iekārtu drošības procedūras.
+
+Drukas HTML norāda A4 lapas formātu; drukas noteikumi atkārto tabulu galvenes un cenšas nedalīt rindas vai diagrammas. Tas ir pārlūka drukas stils, nevis pierādījums identiskam izkārtojumam visās PDF programmās. Vienas dienas nolasījumu līkņu X ass izmanto Rīgas faktiskos laikus (`chartDay`); mērījuma pamatdiena, vidējās līknes un analītikas aprēķini nemainās.
 
 ## 17. Bezsaistes režīms un sinhronizācija
 

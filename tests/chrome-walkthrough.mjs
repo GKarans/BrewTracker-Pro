@@ -62,6 +62,7 @@ async function installSyntheticApi(page, apiRequests) {
     ]) });
     if (path === '/rest/v1/measurements') return route.fulfill({ status: 200, headers, body: JSON.stringify([
       { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, operator_id: 'synthetic-operator' },
+      { id: 'history-a-0-later', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T15:00:00Z', created_at: '2026-11-10T15:02:00Z', gravity: 1048, ph: 5.1, temperature_c: 18, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
       { id: 'history-a-1', batch_id: 'synthetic-history-a', measured_at: '2026-11-13T09:00:00Z', created_at: '2026-11-13T09:02:00Z', gravity: 1020, ph: 4.5, temperature_c: 18, pressure_bar: 0.8, operator_id: 'synthetic-operator' },
       { id: 'history-b-0', batch_id: 'synthetic-history-b', measured_at: '2026-11-12T09:00:00Z', created_at: '2026-11-12T09:02:00Z', gravity: 1052, ph: 5.1, temperature_c: 19, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
       { id: 'history-b-1', batch_id: 'synthetic-history-b', measured_at: '2026-11-15T09:00:00Z', created_at: '2026-11-15T09:02:00Z', gravity: 1018, ph: 4.4, temperature_c: 19, pressure_bar: 0.9, operator_id: 'synthetic-operator' },
@@ -160,6 +161,10 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('[data-analysis-batch]:checked').length === 2);
     assert.equal(await page.locator('[data-analysis-batch]:checked').count(), 2, 'up to two historical curves can be selected');
     assert.ok(await page.locator('.batch-line.historical-overlay').count() >= 4, 'historical measured curves are overlaid');
+    const sameDayPositions = await page.evaluate(() => [...document.querySelectorAll('.analysis-metric-card .chart-point[aria-label*="Partija #269801"][aria-label*="fermentācijas diena"]')]
+      .filter((point) => point.getAttribute('aria-label').includes('10.11.2026'))
+      .map((point) => Number.parseFloat(point.style.left)));
+    assert.ok(new Set(sameDayPositions).size > 1, 'same-day readings use distinct Riga-time positions on the shared chart axis');
     const plot = page.locator('.analysis-metric-card .chart-plot').first();
     const plotBox = await plot.boundingBox();
     await page.evaluate(({ x, y }) => {

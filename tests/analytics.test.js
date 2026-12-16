@@ -16,7 +16,7 @@ describe("fermentation analysis", () => {
   });
   it("keeps a pH observation when the imported row has no gravity", () => {
     const imported = measurement(1, null, { ph: 4.31 });
-    expect(seriesForBatch(batch("a", [imported]), "ph")).toEqual([{ day: 1, value: 4.31, measuredAt: imported.measuredAt, co2MeasurementMethod: null }]);
+    expect(seriesForBatch(batch("a", [imported]), "ph")).toEqual([{ day: 1, chartDay: expect.any(Number), value: 4.31, measuredAt: imported.measuredAt, co2MeasurementMethod: null }]);
   });
   it("averages only measured/interpolatable historic values", () => {
     const curve = averageCurve([batch("a", [measurement(0, 1050), measurement(2, 1030)]), batch("b", [measurement(0, 1052), measurement(2, 1032)])], "gravity");

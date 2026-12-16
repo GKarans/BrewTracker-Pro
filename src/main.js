@@ -1521,19 +1521,20 @@ function chartSvg(seriesList, average, metric) {
   const min = Math.min(...all.map((point) => point.value), ...band.map((point) => point.lower));
   const max = Math.max(...all.map((point) => point.value), ...band.map((point) => point.upper));
   const phases = recordedPhaseMarkers(seriesList.find((series) => series.isCurrent)?.batch || seriesList.at(-1)?.batch || null);
-  const maxDay = Math.max(1, ...all.map((point) => point.day), ...phases.map((point) => point.day));
+  const chartDay = (point) => Number.isFinite(point?.chartDay) ? point.chartDay : point.day;
+  const maxDay = Math.max(1, ...all.map(chartDay), ...phases.map(chartDay));
   const y = (value) => 100 - ((value - min) / Math.max(0.0001, max - min)) * 88 - 6;
-  const line = (points) => points.map((point, index) => `${index ? "L" : "M"}${(point.day / maxDay) * 100} ${y(point.value)}`).join(" ");
-  const bandPath = band.length > 1 ? `${line(band.map((point) => ({ ...point, value: point.upper })))} ${[...band].reverse().map((point) => `L${(point.day / maxDay) * 100} ${y(point.lower)}`).join(" ")} Z` : "";
+  const line = (points) => points.map((point, index) => `${index ? "L" : "M"}${(chartDay(point) / maxDay) * 100} ${y(point.value)}`).join(" ");
+  const bandPath = band.length > 1 ? `${line(band.map((point) => ({ ...point, value: point.upper })))} ${[...band].reverse().map((point) => `L${(chartDay(point) / maxDay) * 100} ${y(point.lower)}`).join(" ")} Z` : "";
   const precision = metric === "gravity" ? 0 : 2;
   const observedPoints = seriesList.map((series) => series.points.map((point) => {
     const baseline = average.find((item) => item.day === point.day)?.value;
     const delta = baseline == null ? null : point.value - baseline;
     const comparison = delta == null ? "" : ` · vidējais ${baseline.toFixed(precision)} · starpība ${delta > 0 ? "+" : ""}${delta.toFixed(precision)}`;
     const label = `${formatChartPointLabel(series.batchNumber, point, ANALYSIS_METRICS[metric], precision)}${comparison}`;
-    return `<button type="button" class="chart-point ${series.isCurrent ? "current" : "historical-overlay"}" style="left:${(point.day / maxDay) * 100}%;top:${y(point.value)}%" data-chart-day="${point.day}" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
+    return `<button type="button" class="chart-point ${series.isCurrent ? "current" : "historical-overlay"}" style="left:${(chartDay(point) / maxDay) * 100}%;top:${y(point.value)}%" data-chart-day="${point.day}" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
   }).join("")).join("");
-  const phasesMarkup = phases.map((phase) => `<span class="chart-phase-marker" style="left:${(phase.day / maxDay) * 100}%" title="${escapeHtml(`${phase.label} · ${phase.day}. fermentācijas dienā`)}"></span>`).join("");
+  const phasesMarkup = phases.map((phase) => `<span class="chart-phase-marker" style="left:${(chartDay(phase) / maxDay) * 100}%" title="${escapeHtml(`${phase.label} · ${phase.day}. fermentācijas dienā`)}"></span>`).join("");
   const ticks = chartDayTicks(maxDay).map((day) => `<span>${day}</span>`).join("");
   const phaseSummary = phases.length ? `<p class="chart-phase-summary">Procesa atzīmes: ${phases.map((phase) => `<span>${escapeHtml(phase.label)} · ${phase.day}. d.</span>`).join("")}</p>` : "";
   return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-y-axis" aria-hidden="true"><span>${max.toFixed(metric === "gravity" ? 0 : 1)}</span><span>${min.toFixed(metric === "gravity" ? 0 : 1)}</span></div><div class="chart-plot" data-chart-max-day="${maxDay}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series) => splitSeriesAtGaps(series.points).map((segment) => `<path class="batch-line ${series.isCurrent ? "current" : "historical-overlay"}" d="${line(segment)}"/>`).join("")).join("")}${splitSeriesAtGaps(average).filter((segment) => segment.length > 1).map((segment) => `<path class="average-line" d="${line(segment)}"/>`).join("")}</svg>${phasesMarkup}${observedPoints}</div><div class="chart-axis" aria-label="Fermentācijas dienas">${ticks}</div></div><p class="chart-axis-title">Fermentācijas diena</p>${phaseSummary}<p class="chart-readout" aria-live="polite">Pieskaries punktam vai fokusē to, lai redzētu partiju, datumu un mērījumu.</p>`;

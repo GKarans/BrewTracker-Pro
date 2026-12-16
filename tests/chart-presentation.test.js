@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartDayTicks, formatChartPointLabel, recordedPhaseMarkers, splitSeriesAtGaps } from "../src/chart-presentation.js";
+import { chartDayTicks, fermentationChartDay, formatChartPointLabel, recordedPhaseMarkers, splitSeriesAtGaps } from "../src/chart-presentation.js";
 
 describe("analysis chart presentation", () => {
   it("breaks the plotted line where no measurement exists and does not add points", () => {
@@ -15,6 +15,15 @@ describe("analysis chart presentation", () => {
   it("chooses readable, unique time ticks for mobile and desktop widths", () => {
     expect(chartDayTicks(9)).toEqual([0, 3, 6, 9]);
     expect(chartDayTicks(1)).toEqual([0, 1]);
+  });
+
+  it("places multiple readings on a Riga-local fermentation timeline at their measured times", () => {
+    const morning = fermentationChartDay("2026-12-10", "2026-12-11T06:00:00Z");
+    const afternoon = fermentationChartDay("2026-12-10", "2026-12-11T14:00:00Z");
+    expect(morning).toBeCloseTo(1.3333, 3);
+    expect(afternoon).toBeCloseTo(1.6667, 3);
+    expect(afternoon).toBeGreaterThan(morning);
+    expect(fermentationChartDay("2026-12-10", "not-a-date")).toBeNull();
   });
 
   it("labels a point with its measured time and leaves missing time unfilled", () => {

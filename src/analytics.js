@@ -3,6 +3,7 @@
  * Missing imported measurements stay missing: nothing in this module invents
  * pH, temperature, pressure or gravity points.
  */
+import { fermentationChartDay } from "./chart-presentation.js";
 const DAY_MS = 86_400_000;
 const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
 
@@ -30,7 +31,7 @@ export function seriesForBatch(batch, metric) {
     .filter((m) => m && m.measuredAt)
     .sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt))
     .filter((m) => m[metric] !== null && m[metric] !== undefined && Number.isFinite(Number(m[metric])))
-    .map((m) => ({ day: dayAt(batch, m.measuredAt), value: Number(m[metric]), measuredAt: m.measuredAt, co2MeasurementMethod: m.co2MeasurementMethod || null }));
+    .map((m) => ({ day: dayAt(batch, m.measuredAt), chartDay: fermentationChartDay(batch?.brewDate, m.measuredAt), value: Number(m[metric]), measuredAt: m.measuredAt, co2MeasurementMethod: m.co2MeasurementMethod || null }));
 }
 
 /** Linear interpolation is used only between actually measured neighbouring points. */

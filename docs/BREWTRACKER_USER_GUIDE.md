@@ -27,7 +27,7 @@
 ## 4. Analīze
 
 - Dzeltenā līkne rāda izvēlēto aktīvo partiju, baltā — pabeigto tā paša alus partiju vidējo. Vidējā izkliede tiek rādīta tikai pie pietiekama datu skaita.
-- Tukši dati netiek aizstāti. Ja starp novērojumiem ir dienu pārtraukums, līnija to vairs nesavieno tā, it kā pa vidu būtu mērījums.
+- Tukši dati netiek aizstāti. Ja starp novērojumiem ir dienu pārtraukums, līnija to vairs nesavieno tā, it kā pa vidu būtu mērījums. Vienas dienas vairāki punkti izvietoti pēc to faktiskā laika Rīgā.
 - Punktu var fokusēt vai uz tā uzvest peli; norādē ir partija, mērījuma laiks, fermentācijas diena, rādītājs un mērvienība. Procesa orientieri rodas tikai no saglabātām vārsta, DH1/DH2, dzesēšanas vai pildīšanas darbībām.
 - Temperatūra un spiediens ir mērījumi/indikatori, nevis vadības komandas.
 
@@ -40,7 +40,7 @@ Padomdevējā atšķirt trīs lietas: faktiski izmērīto izšķīdušo CO₂ ar
 ## 6. Vēsture, PDF un rezerves kopija
 
 - Vēsturē meklēt pēc alus, partijas numura vai tvertnes, filtrēt pēc alus un vārīšanas datuma. Bez datuma palikušu vēstures ierakstu datums netiek izdomāts.
-- Partijas PDF ir pārlūka drukas atskaite; drukas logā izvēlēties “Saglabāt kā PDF”. Filtrācijas sadaļā ir CF bruto caurplūde litros; tā nav Dzidrā saņemtais neto apjoms. PDF ģenerēšana pati par sevi nepierāda, ka fails ir saglabāts.
+- Partijas PDF ir pārlūka drukas atskaite; drukas logā izvēlēties “Saglabāt kā PDF”. A4 izkārtojumā tabulu galvenes atkārtojas jaunā lapā, bet tabulas rindas un diagrammas tiek turētas kopā, cik atļauj pārlūka drukas dzinis. Filtrācijas sadaļā ir CF bruto caurplūde litros; tā nav Dzidrā saņemtais neto apjoms. PDF ģenerēšana pati par sevi nepierāda, ka fails ir saglabāts.
 - Iestatījumos JSON ir atjaunošanai paredzēts eksports, CSV — pārskatīšanai. Pirms faktiskas atjaunošanas vispirms pārbauda failu atsevišķā testa Supabase projektā. Eksporta/rezerves kopijas statuss nav tas pats, kas pierādīta ārēja kopija.
 
 ## 6.1. Tvertņu QR, partijas CSV un CO₂ ierīces kalibrācija
