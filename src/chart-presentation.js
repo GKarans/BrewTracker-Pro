@@ -54,8 +54,55 @@ export function recordedPhaseMarkers(batch) {
     const instant = Date.parse(action?.performedAt || "");
     if (!label || !Number.isFinite(instant)) return [];
     const day = Math.max(0, Math.floor((instant - start) / DAY_MS));
-    return [{ day, chartDay: fermentationChartDay(batch.brewDate, action.performedAt), label, performedAt: action.performedAt }];
+    const position = fermentationChartDay(batch.brewDate, action.performedAt);
+    return [{ day: position == null ? day : Math.floor(position), chartDay: position, type: action.type, label, performedAt: action.performedAt }];
   }).sort((a, b) => a.day - b.day || a.performedAt.localeCompare(b.performedAt));
+}
+
+/** Historical phase timing is shown only when the configured sample count recorded it. */
+export function averageRecordedPhaseMarkers(batches = [], types = ["spund", "dry_hop", "dry_hop_2", "cool"], minimumBatches = 3) {
+  const labels = { spund: "Vārsts", dry_hop: "DH1", dry_hop_2: "DH2", cool: "Dzesēšana" };
+  return types.flatMap((type) => {
+    const positions = (Array.isArray(batches) ? batches : []).flatMap((batch) => {
+      const action = (Array.isArray(batch?.actions) ? batch.actions : [])
+        .filter((entry) => entry?.type === type && Number.isFinite(Date.parse(entry?.performedAt || "")))
+        .sort((a, b) => Date.parse(a.performedAt) - Date.parse(b.performedAt))[0];
+      const chartDay = action ? fermentationChartDay(batch?.brewDate, action.performedAt) : null;
+      return chartDay == null ? [] : [chartDay];
+    });
+    if (positions.length < minimumBatches) return [];
+    const chartDay = positions.reduce((sum, value) => sum + value, 0) / positions.length;
+    return [{ type, label: `Vid. ${labels[type]}`, chartDay, day: Math.floor(chartDay), count: positions.length, isAverage: true }];
+  });
+}
+
+/** Mean day of the last real measurement per completed batch; no readings are synthesized. */
+export function averageLatestMeasurementDay(batches = [], metric, minimumBatches = 3) {
+  const positions = (Array.isArray(batches) ? batches : []).flatMap((batch) => {
+    const readings = (Array.isArray(batch?.measurements) ? batch.measurements : [])
+      .filter((measurement) => Number.isFinite(Date.parse(measurement?.measuredAt || "")) && measurement[metric] != null && Number.isFinite(Number(measurement[metric])))
+      .sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt));
+    const latest = readings.at(-1);
+    const chartDay = latest ? fermentationChartDay(batch?.brewDate, latest.measuredAt) : null;
+    return chartDay == null ? [] : [chartDay];
+  });
+  if (positions.length < minimumBatches) return null;
+  const chartDay = positions.reduce((sum, value) => sum + value, 0) / positions.length;
+  return { chartDay, day: Math.floor(chartDay), count: positions.length };
+}
+
+/** Highest recorded temperature in the batch; this is a measured reference, not a setpoint. */
+export function highestRecordedTemperature(batch) {
+  const coolTime = (Array.isArray(batch?.actions) ? batch.actions : [])
+    .filter((action) => action?.type === "cool" && Number.isFinite(Date.parse(action?.performedAt || "")))
+    .map((action) => Date.parse(action.performedAt))
+    .sort((a, b) => a - b)[0];
+  const values = (Array.isArray(batch?.measurements) ? batch.measurements : [])
+    .filter((measurement) => Number.isFinite(Date.parse(measurement?.measuredAt || "")) && (coolTime == null || Date.parse(measurement.measuredAt) <= coolTime))
+    .filter((measurement) => measurement?.temperature !== null && measurement?.temperature !== undefined && measurement?.temperature !== "")
+    .map((measurement) => Number(measurement?.temperature))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 26.7);
+  return values.length ? Math.max(...values) : null;
 }
 
 export function formatChartPointLabel(batchNumber, point, metric, precision = 1) {

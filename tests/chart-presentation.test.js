@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartDayTicks, fermentationChartDay, formatChartPointLabel, recordedPhaseMarkers, splitSeriesAtGaps } from "../src/chart-presentation.js";
+import { averageLatestMeasurementDay, averageRecordedPhaseMarkers, chartDayTicks, fermentationChartDay, formatChartPointLabel, highestRecordedTemperature, recordedPhaseMarkers, splitSeriesAtGaps } from "../src/chart-presentation.js";
 
 describe("analysis chart presentation", () => {
   it("breaks the plotted line where no measurement exists and does not add points", () => {
@@ -43,5 +43,32 @@ describe("analysis chart presentation", () => {
       { day: 8, label: "DH1" }, { day: 14, label: "Dzesēšana" },
     ]);
     expect(recordedPhaseMarkers({ brewDate: "2026-12-10", actions: [] })).toEqual([]);
+  });
+
+  it("averages action and last-measurement days only from real history with enough batches", () => {
+    const batches = [1, 2, 3].map((offset) => ({
+      brewDate: `2026-12-0${offset}`,
+      actions: [{ type: "dry_hop", performedAt: `2026-12-${String(8 + offset).padStart(2, "0")}T07:00:00Z` }],
+      measurements: [{ measuredAt: `2026-12-${String(7 + offset).padStart(2, "0")}T07:00:00Z`, gravity: 1010 }],
+    }));
+    expect(averageRecordedPhaseMarkers(batches, ["dry_hop"])).toEqual([
+      expect.objectContaining({ type: "dry_hop", label: "Vid. DH1", count: 3 }),
+    ]);
+    expect(averageLatestMeasurementDay(batches, "gravity")).toEqual(expect.objectContaining({ count: 3 }));
+    expect(averageRecordedPhaseMarkers(batches.slice(0, 2), ["dry_hop"])).toEqual([]);
+    expect(averageLatestMeasurementDay(batches.slice(0, 2), "ph")).toBeNull();
+  });
+
+  it("uses the highest measured pre-cooling temperature and keeps missing readings empty", () => {
+    const batch = {
+      measurements: [
+        { measuredAt: "2026-12-10T07:00:00Z", temperature: 18 },
+        { measuredAt: "2026-12-11T07:00:00Z", temperature: 22 },
+        { measuredAt: "2026-12-12T07:00:00Z", temperature: 1 },
+      ],
+      actions: [{ type: "cool", performedAt: "2026-12-12T06:00:00Z" }],
+    };
+    expect(highestRecordedTemperature(batch)).toBe(22);
+    expect(highestRecordedTemperature({ measurements: [{ temperature: null }] })).toBeNull();
   });
 });

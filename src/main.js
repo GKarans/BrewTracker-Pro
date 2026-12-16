@@ -17,9 +17,8 @@ import { batchYearForDate, formatMeasurementGap, measurementContext, nextBatchSe
 import { anomalySummary, batchStageLabel, workItemState } from "./ui-status.js";
 import { operatorSessionBadge, operatorSwitchMarkup, operatorUnlockMarkup } from "./operator-session-ui.js";
 import { advanceTankRound, clearTankRound, createTankRound, finishTankRound, readTankRound } from "./tank-round.js";
-import { chartDayTicks, formatChartPointLabel, recordedPhaseMarkers, splitSeriesAtGaps } from "./chart-presentation.js";
+import { averageLatestMeasurementDay, averageRecordedPhaseMarkers, chartDayTicks, formatChartPointLabel, highestRecordedTemperature, recordedPhaseMarkers, splitSeriesAtGaps } from "./chart-presentation.js";
 import { filterHistoryBatches } from "./history-filter.js";
-import { selectedHistoryBatches, toggleHistoricalSelection } from "./analysis-selection.js";
 
 const app = document.querySelector("#app");
 let state = await loadState();
@@ -32,7 +31,6 @@ let operatorUnlocked = false;
 let requestedWorkItemId = new URLSearchParams(location.search).get("work");
 let requestedTankNumber = new URLSearchParams(location.search).get("tank");
 let selectedAnalysisBeerId = null;
-let selectedAnalysisBatchIds = [];
 let historyQuery = "";
 let historyBeerTypeId = "all";
 let historyFrom = "";
@@ -1524,45 +1522,71 @@ async function ensureAcceptedWork(batchId, type) {
   catch(error){alert(`Darbu neizdevās pieņemt: ${friendlySyncError(error)}`);return false;}
 }
 
-function chartSvg(seriesList, average, metric) {
+function chartSvg(seriesList, average, metric, { batch = null, history = [], references = [] } = {}) {
   const all = [...seriesList.flatMap((series) => series.points), ...average].filter((point) => point?.value != null);
   if (!all.length) return `<div class="analysis-no-data">Nav ${escapeHtml(ANALYSIS_METRICS[metric].label)} mērījumu.</div>`;
   const band = average.filter((point) => point.count >= 5 && point.lower != null);
-  const min = Math.min(...all.map((point) => point.value), ...band.map((point) => point.lower));
-  const max = Math.max(...all.map((point) => point.value), ...band.map((point) => point.upper));
-  const phases = recordedPhaseMarkers(seriesList.find((series) => series.isCurrent)?.batch || seriesList.at(-1)?.batch || null);
+  const validReferences = references.filter((reference) => Number.isFinite(reference.value));
+  const min = Math.min(...all.map((point) => point.value), ...band.map((point) => point.lower), ...validReferences.map((reference) => reference.value));
+  const max = Math.max(...all.map((point) => point.value), ...band.map((point) => point.upper), ...validReferences.map((reference) => reference.value));
+  const showPhases = ["gravity", "ph"].includes(metric);
+  const phases = showPhases ? [
+    ...recordedPhaseMarkers(batch).filter((phase) => ["spund", "dry_hop", "dry_hop_2", "cool"].includes(phase.type)),
+    ...averageRecordedPhaseMarkers(history, ["spund", "dry_hop", "dry_hop_2", "cool"], 2),
+  ] : [];
   const chartDay = (point) => Number.isFinite(point?.chartDay) ? point.chartDay : point.day;
   const maxDay = Math.max(1, ...all.map(chartDay), ...phases.map(chartDay));
   const y = (value) => 100 - ((value - min) / Math.max(0.0001, max - min)) * 88 - 6;
   const line = (points) => points.map((point, index) => `${index ? "L" : "M"}${(chartDay(point) / maxDay) * 100} ${y(point.value)}`).join(" ");
   const bandPath = band.length > 1 ? `${line(band.map((point) => ({ ...point, value: point.upper })))} ${[...band].reverse().map((point) => `L${(chartDay(point) / maxDay) * 100} ${y(point.lower)}`).join(" ")} Z` : "";
   const precision = metric === "gravity" ? 0 : 2;
+  const currentSeries = seriesList.find((series) => series.isCurrent) || seriesList.at(-1);
+  const currentPoint = currentSeries?.points.at(-1);
+  const averageDay = showPhases ? averageLatestMeasurementDay(history, metric, 2) : null;
+  const dayMarkers = [
+    ...(currentPoint ? [{ chartDay: chartDay(currentPoint), label: `${Math.floor(chartDay(currentPoint))}. d.`, className: "current-day" }] : []),
+    ...(averageDay ? [{ chartDay: averageDay.chartDay, label: `Vid. ${Math.floor(averageDay.chartDay)}. d.`, className: "average-day" }] : []),
+  ];
   const observedPoints = seriesList.map((series) => series.points.map((point) => {
     const baseline = average.find((item) => item.day === point.day)?.value;
     const delta = baseline == null ? null : point.value - baseline;
     const comparison = delta == null ? "" : ` · vidējais ${baseline.toFixed(precision)} · starpība ${delta > 0 ? "+" : ""}${delta.toFixed(precision)}`;
     const label = `${formatChartPointLabel(series.batchNumber, point, ANALYSIS_METRICS[metric], precision)}${comparison}`;
-    return `<button type="button" class="chart-point ${series.isCurrent ? "current" : "historical-overlay"}" style="left:${(chartDay(point) / maxDay) * 100}%;top:${y(point.value)}%" data-chart-day="${point.day}" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
+    const target = validReferences.find((reference) => reference.className === "target")?.value;
+    const overTarget = metric === "co2Vol" && target != null && point.value > target;
+    return `<button type="button" class="chart-point current${overTarget ? " over-target" : ""}" style="left:${(chartDay(point) / maxDay) * 100}%;top:${y(point.value)}%" data-chart-day="${point.day}" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(`${label}${overTarget ? " · virs CO₂ mērķa" : ""}`)}"></button>`;
   }).join("")).join("");
-  const phasesMarkup = phases.map((phase) => `<span class="chart-phase-marker" style="left:${(chartDay(phase) / maxDay) * 100}%" title="${escapeHtml(`${phase.label} · ${phase.day}. fermentācijas dienā`)}"></span>`).join("");
+  const phasesMarkup = phases.map((phase) => `<span class="chart-phase-marker ${phase.isAverage ? "average" : "recorded"}" style="left:${(chartDay(phase) / maxDay) * 100}%" title="${escapeHtml(`${phase.label} · ${phase.day}. fermentācijas dienā${phase.count ? ` · ${phase.count} pabeigtas partijas` : ""}`)}"></span>`).join("");
+  const dayMarkersMarkup = dayMarkers.map((marker) => `<span class="chart-day-marker ${marker.className}" style="left:${(marker.chartDay / maxDay) * 100}%"><b>${escapeHtml(marker.label)}</b></span>`).join("");
+  const referencesMarkup = validReferences.map((reference) => `<path class="chart-reference-line ${escapeHtml(reference.className || "target")}" d="M0 ${y(reference.value)}H100"><title>${escapeHtml(reference.label)}</title></path>`).join("");
+  const referenceLegend = validReferences.length ? `<div class="chart-reference-legend">${validReferences.map((reference) => `<span class="${escapeHtml(reference.className || "target")}">${escapeHtml(reference.label)}</span>`).join("")}</div>` : "";
   const ticks = chartDayTicks(maxDay).map((day,index,items) => `<span class="chart-x-tick ${index===0?"first":index===items.length-1?"last":""}" style="left:${(day/maxDay)*100}%">${day}</span>`).join("");
   const middle = (min + max) / 2;
   const yFormat = (value) => value.toFixed(metric === "gravity" ? 0 : 1);
-  const phaseSummary = phases.length ? `<p class="chart-phase-summary">Procesa atzīmes: ${phases.map((phase) => `<span>${escapeHtml(phase.label)} · ${phase.day}. d.</span>`).join("")}</p>` : "";
-  return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-y-axis" aria-hidden="true"><span>${yFormat(max)}</span><span>${yFormat(middle)}</span><span>${yFormat(min)}</span></div><div class="chart-plot" data-chart-max-day="${maxDay}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="chart-grid-lines" d="M0 6H100 M0 50H100 M0 94H100"/>${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series) => splitSeriesAtGaps(series.points).map((segment) => `<path class="batch-line ${series.isCurrent ? "current" : "historical-overlay"}" d="${line(segment)}"/>`).join("")).join("")}${splitSeriesAtGaps(average).filter((segment) => segment.length > 1).map((segment) => `<path class="average-line" d="${line(segment)}"/>`).join("")}</svg>${phasesMarkup}${observedPoints}</div><div class="chart-axis" aria-label="Fermentācijas dienas">${ticks}</div></div><p class="chart-axis-title">Fermentācijas diena</p>${phaseSummary}<p class="chart-readout" aria-live="polite">Pieskaries punktam vai fokusē to, lai redzētu partiju, datumu un mērījumu.</p>`;
+  const phaseSummary = phases.length ? `<p class="chart-phase-summary">Procesa atzīmes: ${phases.map((phase) => `<span class="${phase.isAverage ? "average" : "recorded"}">${escapeHtml(phase.label)} · ${phase.day}. d.</span>`).join("")}</p>` : "";
+  return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-y-axis" aria-hidden="true"><span>${yFormat(max)}</span><span>${yFormat(middle)}</span><span>${yFormat(min)}</span></div><div class="chart-plot" data-chart-max-day="${maxDay}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="chart-grid-lines" d="M0 6H100 M0 50H100 M0 94H100"/>${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${referencesMarkup}${seriesList.map((series) => splitSeriesAtGaps(series.points).map((segment) => `<path class="batch-line current" d="${line(segment)}"/>`).join("")).join("")}${splitSeriesAtGaps(average).filter((segment) => segment.length > 1).map((segment) => `<path class="average-line" d="${line(segment)}"/>`).join("")}</svg>${dayMarkersMarkup}${phasesMarkup}${observedPoints}</div><div class="chart-axis" aria-label="Fermentācijas dienas">${ticks}</div></div><p class="chart-axis-title">Fermentācijas diena</p>${referenceLegend}${phaseSummary}<p class="chart-readout" aria-live="polite">Pieskaries punktam vai fokusē to, lai redzētu partiju, datumu un mērījumu.</p>`;
 }
 
-function metricCard(metric, visibleBatches, allBatches) {
+function metricCard(metric, visibleBatches, historyBatches) {
   const latest = visibleBatches.at(-1);
-  const lines = visibleBatches.map((batch) => ({ batchId:batch.id, batchNumber: batch.batchNumber, batch, isCurrent:batch.status !== BATCH_STATUS.FINISHED, points: seriesForBatch(batch, metric) }));
-  const average = averageCurve(allBatches, metric);
-  const sampleCount = allBatches.filter((batch) => seriesForBatch(batch, metric).length > 0).length;
+  const lines = visibleBatches.map((batch) => ({ batchId:batch.id, batchNumber: batch.batchNumber, batch, isCurrent:batch.id === latest?.id, points: seriesForBatch(batch, metric) }));
+  const average = averageCurve(historyBatches, metric);
+  const sampleCount = historyBatches.filter((batch) => seriesForBatch(batch, metric).length > 0).length;
   const enoughBand = average.some((point) => point.count >= 5 && point.sd != null);
   const current = seriesForBatch(latest, metric).at(-1);
-  const physicalNote = ["temperature", "pressure"].includes(metric) ? " Temperatūra un spiediens ir faktiskie fizikālie mērījumi, nevis vadības komandas." : "";
+  const physicalNote = metric === "pressure" ? " Spiediens un temperatūra ir faktiskie fizikālie mērījumi, nevis vadības komandas; 2 bar ir lietotnes ekspluatācijas griesti, un zemāks iekārtas/PRV limits vienmēr dominē." : metric === "temperature" ? " Temperatūra ir faktiskais fizikālais mērījums, nevis vadības komanda." : "";
+  const references = [];
+  if (metric === "co2Vol" && latest?.co2Target != null && latest.co2Target !== "" && Number.isFinite(Number(latest.co2Target)) && Number(latest.co2Target) > 0) references.push({ value: Number(latest.co2Target), className: "target", label: `Mērķis ${formatCarbonationNumber(Number(latest.co2Target), 1)} vol` });
+  if (metric === "pressure" && latest) {
+    const warmTemperature = highestRecordedTemperature(latest);
+    const warmPressure = warmTemperature == null ? null : pureCo2EquilibriumGaugeBar(warmTemperature, 2.26, 15);
+    const coldPressure = pureCo2EquilibriumGaugeBar(0.5, 2.4, 15);
+    references.push({ value: 2, className: "limit", label: "2 bar lietotnes ekspluatācijas griesti; zemāks iekārtas/PRV limits dominē" });
+    if (warmPressure != null) references.push({ value: warmPressure, className: "target", label: `Atsauce: 2,26 vol pie ${formatCarbonationNumber(warmTemperature, 1)} °C = ${formatCarbonationNumber(warmPressure, 2)} bar(g); aukstā 2,4 vol atsauce ${formatCarbonationNumber(coldPressure, 2)} bar(g) pie 0,5 °C` });
+  }
   const precision = metric === "gravity" ? 0 : 1;
   const summary = current ? `Jaunākā vērtība: ${current.value.toFixed(precision)} ${ANALYSIS_METRICS[metric].unit}, ${current.day}. fermentācijas dienā; ${seriesForBatch(latest, metric).length} datu punkti.` : "Jaunākajā partijā šim rādītājam datu nav.";
-  return `<article class="analysis-metric-card"><div class="panel-title"><h3>${escapeHtml(ANALYSIS_METRICS[metric].label)} ${ANALYSIS_METRICS[metric].unit}</h3><span>${enoughBand ? "Vēsturiskā izkliede: ±1 SD" : `Diapazonam vajag vēl ${Math.max(0, 5 - sampleCount)} partijas ar šo mērījumu`}</span></div>${chartSvg(lines, average, metric)}<p class="chart-summary">${summary}</p><p class="chart-note">Punkti ir īsti mērījumi. Atstarpes starp dienām paliek redzamas; tukši vēsturiskie lauki netiek aizvietoti.${physicalNote}</p>${latest ? `<small>Jaunākā: #${escapeHtml(latest.batchNumber)}</small>` : ""}</article>`;
+  return `<article class="analysis-metric-card"><div class="panel-title"><h3>${escapeHtml(ANALYSIS_METRICS[metric].label)} ${ANALYSIS_METRICS[metric].unit}</h3><span>${enoughBand ? "Vēsturiskā izkliede: ±1 SD" : `Diapazonam vajag vēl ${Math.max(0, 5 - sampleCount)} partijas ar šo mērījumu`}</span></div>${chartSvg(lines, average, metric, { batch: latest, history: historyBatches, references })}<p class="chart-summary">${summary}</p><p class="chart-note">Dzeltenā līkne savieno tikai šīs partijas mērījumus; baltā pārtrauktā līkne ir pabeigto partiju vidējais. Atstarpes starp dienām paliek redzamas; tukši vēsturiskie lauki netiek aizvietoti.${physicalNote}</p>${latest ? `<small>Jaunākā: #${escapeHtml(latest.batchNumber)}</small>` : ""}</article>`;
 }
 
 function analysisSummary(batch, baseline) {
@@ -1683,13 +1707,9 @@ function analyticsPage() {
   // only batches whose targets happen to be identical. Older BeerSmith data
   // often has missing or revised target values, while its actual readings are
   // still valuable for comparing fermentation behaviour.
-  const all = baseCompleted;
-  const eligibleIds = all.map((batch) => batch.id);
-  selectedAnalysisBatchIds = selectedAnalysisBatchIds.filter((id) => eligibleIds.includes(id)).slice(0, 2);
-  const selectedHistory = selectedHistoryBatches(all, selectedAnalysisBatchIds);
-  const visible = selected.active ? [selected.active, ...selectedHistory] : selectedHistory;
-  const historyControls = all.length ? `<fieldset class="analysis-history-select"><legend>Vēsturisko partiju līknes · līdz 2</legend>${all.slice(-12).reverse().map((batch) => `<label><input type="checkbox" data-analysis-batch="${escapeHtml(batch.id)}" ${selectedAnalysisBatchIds.includes(batch.id) ? "checked" : ""} ${!selectedAnalysisBatchIds.includes(batch.id) && selectedAnalysisBatchIds.length >= 2 ? "disabled" : ""}><span>#${escapeHtml(batch.batchNumber)} · ${batch.brewDate ? formatDate(batch.brewDate) : "datums nav reģistrēts"}</span></label>`).join("")}<small>Ja nekas nav izvēlēts, rāda pēdējās 5 pabeigtās partijas. Vidējā baltā līkne vienmēr izmanto visas pabeigtās partijas un neiekļauj aktīvo.</small></fieldset>` : "";
-  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās izvēlētās pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${historyControls}${carbonationAdvisor(latest)}${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni; izvēlētās vēsturiskās partijas redzamas zaļā tonī. Tukši vēsturiskie lauki netiek izgudroti. Izkliedes josla parādās tikai ar pietiekamu paraugu.</p></section></main>`, "Alus analīze");
+  const history = baseCompleted.filter((batch) => batch.id !== latest?.id);
+  const visible = latest ? [latest] : [];
+  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne savieno tvertnē esošās partijas #${escapeHtml(selected.active.batchNumber)} mērījumus; baltā pārtrauktā līkne rāda ${history.length} iepriekšējo pabeigto partiju vidējo.` : `Dzeltenā līkne rāda pēdējo pabeigto partiju; baltā pārtrauktā līkne rāda ${history.length} iepriekšējo pabeigto partiju vidējo.`}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${carbonationAdvisor(latest)}${analysisSummary(latest, history)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, history)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Dzeltenā līkne savieno tikai attēlotās partijas faktiskos mērījumus; baltā pārtrauktā līkne rāda iepriekšējo pabeigto partiju vidējo. Sarkanās līnijas ir mērķa atsauces, nevis vadības komandas. Procesa vertikāles balstās reģistrētās vārsta, Dry Hop un dzesēšanas darbībās; trūkstoši dati paliek tukši.</p></section></main>`, "Alus analīze");
 }
 
 function historyPage() {
@@ -2062,12 +2082,6 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("[data-history-to]")) { historyTo = event.target.value; historyPage(); }
   if (event.target.matches("[data-analysis-beer]")) {
     selectedAnalysisBeerId = event.target.value;
-    selectedAnalysisBatchIds = [];
-    render();
-  }
-  if (event.target.matches("[data-analysis-batch]")) {
-    const selected = comparableBatches(state.batches, selectedAnalysisBeerId).map((batch) => batch.id);
-    selectedAnalysisBatchIds = toggleHistoricalSelection(selectedAnalysisBatchIds, event.target.dataset.analysisBatch, selected);
     render();
   }
   if (event.target.matches("#history-import-file")) {

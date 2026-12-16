@@ -60,12 +60,19 @@ async function installSyntheticApi(page, apiRequests) {
       { id: 'synthetic-history-a', batch_number: '269801', brew_year: 2026, sequence_number: 1, fermenter_id: 'synthetic-tank-9', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-11-10', finished_at: '2026-11-20T12:00:00Z', fermenter_released_at: '2026-11-20T12:00:00Z', status: 'finished', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 2 },
       { id: 'synthetic-history-b', batch_number: '269802', brew_year: 2026, sequence_number: 2, fermenter_id: 'synthetic-tank-11', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-11-12', finished_at: '2026-11-22T12:00:00Z', fermenter_released_at: '2026-11-22T12:00:00Z', status: 'finished', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 2 },
     ]) });
+    if (path === '/rest/v1/process_actions') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'active-spund', batch_id: 'synthetic-batch-9', action_type: 'spund', performed_at: '2026-12-12T07:00:00Z' },
+      { id: 'active-dh', batch_id: 'synthetic-batch-9', action_type: 'dry_hop', performed_at: '2026-12-13T07:00:00Z' },
+      { id: 'active-cool', batch_id: 'synthetic-batch-9', action_type: 'cool', performed_at: '2026-12-15T12:00:00Z' },
+      { id: 'history-a-dh', batch_id: 'synthetic-history-a', action_type: 'dry_hop', performed_at: '2026-11-18T07:00:00Z' },
+      { id: 'history-b-dh', batch_id: 'synthetic-history-b', action_type: 'dry_hop', performed_at: '2026-11-20T07:00:00Z' },
+    ]) });
     if (path === '/rest/v1/measurements') return route.fulfill({ status: 200, headers, body: JSON.stringify([
-      { id: 'synthetic-measurement-active', batch_id: 'synthetic-batch-9', measured_at: '2026-12-15T07:16:00Z', created_at: '2026-12-15T07:18:00Z', gravity: 1014, ph: 4.7, temperature_c: 20.5, pressure_bar: 0.8, operator_id: 'synthetic-operator', version: 1 },
-      { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, operator_id: 'synthetic-operator' },
+      { id: 'synthetic-measurement-active', batch_id: 'synthetic-batch-9', measured_at: '2026-12-15T07:16:00Z', created_at: '2026-12-15T07:18:00Z', gravity: 1014, ph: 4.7, temperature_c: 20.5, pressure_bar: 0.8, co2_vol: 2.5, operator_id: 'synthetic-operator', version: 1 },
+      { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, co2_vol: 2.2, operator_id: 'synthetic-operator' },
       { id: 'history-a-0-later', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T15:00:00Z', created_at: '2026-11-10T15:02:00Z', gravity: 1048, ph: 5.1, temperature_c: 18, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
       { id: 'history-a-1', batch_id: 'synthetic-history-a', measured_at: '2026-11-13T09:00:00Z', created_at: '2026-11-13T09:02:00Z', gravity: 1020, ph: 4.5, temperature_c: 18, pressure_bar: 0.8, operator_id: 'synthetic-operator' },
-      { id: 'history-b-0', batch_id: 'synthetic-history-b', measured_at: '2026-11-12T09:00:00Z', created_at: '2026-11-12T09:02:00Z', gravity: 1052, ph: 5.1, temperature_c: 19, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
+      { id: 'history-b-0', batch_id: 'synthetic-history-b', measured_at: '2026-11-12T09:00:00Z', created_at: '2026-11-12T09:02:00Z', gravity: 1052, ph: 5.1, temperature_c: 19, pressure_bar: 0.5, co2_vol: 2.3, operator_id: 'synthetic-operator' },
       { id: 'history-b-1', batch_id: 'synthetic-history-b', measured_at: '2026-11-15T09:00:00Z', created_at: '2026-11-15T09:02:00Z', gravity: 1018, ph: 4.4, temperature_c: 19, pressure_bar: 0.9, operator_id: 'synthetic-operator' },
     ]) });
     if (path === '/rest/v1/audit_log') return route.fulfill({ status: 200, headers, body: JSON.stringify(calibrationWritten ? [
@@ -173,18 +180,16 @@ try {
     await page.locator('[data-route="analytics"]:visible').first().click();
     assert.match(await page.locator('body').innerText(), /analīze/);
     assert.match(await page.locator('body').innerText(), /Taprite 2701-BCT/);
-    const historicalOptions = page.locator('[data-analysis-batch]');
-    assert.equal(await historicalOptions.count(), 2, 'analysis lists only actual completed batches');
-    await historicalOptions.nth(0).evaluate((element) => element.click());
-    await page.waitForFunction(() => document.querySelectorAll('[data-analysis-batch]:checked').length === 1);
-    await page.locator('[data-analysis-batch]:not(:checked)').first().evaluate((element) => element.click());
-    await page.waitForFunction(() => document.querySelectorAll('[data-analysis-batch]:checked').length === 2);
-    assert.equal(await page.locator('[data-analysis-batch]:checked').count(), 2, 'up to two historical curves can be selected');
-    assert.ok(await page.locator('.batch-line.historical-overlay').count() >= 4, 'historical measured curves are overlaid');
-    const sameDayPositions = await page.evaluate(() => [...document.querySelectorAll('.analysis-metric-card .chart-point[aria-label*="Partija #269801"][aria-label*="fermentācijas diena"]')]
-      .filter((point) => point.getAttribute('aria-label').includes('10.11.2026'))
-      .map((point) => Number.parseFloat(point.style.left)));
-    assert.ok(new Set(sameDayPositions).size > 1, 'same-day readings use distinct Riga-time positions on the shared chart axis');
+    assert.equal(await page.locator('[data-analysis-batch]').count(), 0, 'analysis does not overlay individual historical batches');
+    assert.ok(await page.locator('.batch-line.current').count() > 0, 'the selected batch curve joins its own real readings');
+    assert.ok(await page.locator('.average-line').count() > 0, 'the completed-batch average is drawn separately');
+    assert.equal(await page.locator('.batch-line.historical-overlay').count(), 0, 'unrelated batch points are not connected into the selected curve');
+    assert.match(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Spiediens' }) }).innerText(), /2,26 vol pie 20,5 °C/);
+    assert.ok(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'CO₂' }) }).locator('.chart-reference-line.target').count() > 0, 'CO₂ chart shows the red target threshold');
+    assert.ok(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'CO₂' }) }).locator('.chart-point.over-target').count() > 0, 'measured CO₂ points above target are visibly highlighted');
+    assert.ok(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Blīvums' }) }).locator('.chart-phase-marker.recorded').count() >= 3, 'gravity chart marks the recorded valve, dry hop, and cooling actions');
+    assert.ok(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Blīvums' }) }).locator('.chart-phase-marker.average').count() > 0, 'gravity chart shows historical mean dry-hop timing when recorded in enough batches');
+    assert.ok(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Blīvums' }) }).locator('.chart-day-marker.current-day, .chart-day-marker.average-day').count() >= 2, 'gravity chart marks the current and historical average measurement days');
     const plot = page.locator('.analysis-metric-card .chart-plot').first();
     const axisAligned = await page.locator('.analysis-metric-card').first().evaluate((card) => {
       const plot = card.querySelector('.chart-plot').getBoundingClientRect();
@@ -199,7 +204,8 @@ try {
         plot.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX, clientY: y + 30 }));
       }
     }, { x: plotBox.x, y: plotBox.y });
-    assert.match(await page.locator('.analysis-metric-card .chart-readout').first().innerText(), /Partija #26980[12].*vidējais.*starpība/);
+    await page.locator('.analysis-metric-card .chart-point.current').first().focus();
+    assert.match(await page.locator('.analysis-metric-card .chart-readout').first().innerText(), /Partija #269901.*Blīvums/);
     await page.locator('[data-route="settings"]:visible').first().click();
     await page.locator('#calibration-log-form [name="deviceName"]').fill('CBox tests');
     await page.locator('#calibration-log-form [name="note"]').fill('Sintētiska pārbaude');
