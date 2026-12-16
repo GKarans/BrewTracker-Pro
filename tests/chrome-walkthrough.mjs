@@ -2,27 +2,20 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 
-// The login journey uses a synthetic Supabase endpoint. All responses are
-// intercepted in the browser; this test never contacts a configured project.
+// Every API response is synthetic and intercepted; no configured Supabase project is contacted.
 process.env.VITE_SUPABASE_URL = 'http://127.0.0.1:5200';
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'synthetic-e2e-key';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 5199, strictPort: true } });
 await server.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-try {
-  const page = await browser.newPage({ viewport: { width: 1365, height: 900 }, serviceWorkers: 'block' });
-  page.setDefaultTimeout(10000);
-  const pageErrors = [];
-  const apiRequests = [];
-  page.on('pageerror', error => pageErrors.push(error.stack || error.message));
-  page.on('dialog', dialog => { console.error(`Browser dialog during synthetic login: ${dialog.message()}`); dialog.accept(); });
-  await page.route('**/*', async route => {
+
+async function installSyntheticApi(page, apiRequests) {
+  await page.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === 'http://127.0.0.1:5199') return route.continue();
     if (url.origin !== 'http://127.0.0.1:5200') return route.abort();
-
     const headers = {
       'access-control-allow-origin': 'http://127.0.0.1:5199',
       'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info',
@@ -32,70 +25,130 @@ try {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const path = url.pathname;
     apiRequests.push(`${request.method()} ${path}`);
-
-    if (path === '/auth/v1/token') {
-      return route.fulfill({ status: 200, headers, body: JSON.stringify({
-        access_token: 'synthetic-access-token', refresh_token: 'synthetic-refresh-token', token_type: 'bearer',
-        expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
-        user: { id: 'synthetic-user', aud: 'authenticated', role: 'authenticated', email: 'operator@example.test', app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, created_at: new Date().toISOString() },
-      }) });
-    }
-    if (path === '/rest/v1/breweries') {
-      return route.fulfill({ status: 200, headers, body: JSON.stringify([{ id: 'synthetic-brewery', name: 'Test darītava', data_version: 1 }]) });
-    }
-    if (path === '/rest/v1/operators') {
-      return route.fulfill({ status: 200, headers, body: JSON.stringify([{ id: 'synthetic-operator', name: 'Test operators', is_active: true, created_at: '2026-01-01T00:00:00Z' }]) });
-    }
+    if (path === '/auth/v1/token') return route.fulfill({ status: 200, headers, body: JSON.stringify({
+      access_token: 'synthetic-access-token', refresh_token: 'synthetic-refresh-token', token_type: 'bearer',
+      expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: 'synthetic-user', aud: 'authenticated', role: 'authenticated', email: 'operator@example.test', app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, created_at: new Date().toISOString() },
+    }) });
+    if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
+    if (path === '/rest/v1/breweries') return route.fulfill({ status: 200, headers, body: JSON.stringify([{ id: 'synthetic-brewery', name: 'Test darītava', data_version: 1 }]) });
+    if (path === '/rest/v1/operators') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'synthetic-operator', name: 'Guntars', is_active: true, created_at: '2026-01-01T00:00:00Z' },
+      { id: 'synthetic-operator-2', name: 'Jēška', is_active: true, created_at: '2026-01-01T00:00:00Z' },
+    ]) });
     if (path === '/rest/v1/rpc/create_operator_session') {
-      return route.fulfill({ status: 200, headers, body: JSON.stringify({ session_token: 'synthetic-operator-session' }) });
+      const body = request.postDataJSON();
+      return route.fulfill({ status: 200, headers, body: body.operator_pin === '0000' ? 'null' : JSON.stringify({ session_token: `synthetic-session-${body.target_operator_id}` }) });
     }
-    // Explicitly exercise valid no-content RPC/REST responses after PIN login.
-    return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
+    if (path === '/rest/v1/rpc/revoke_operator_session') return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
+    if (path === '/rest/v1/rpc/validate_operator_session') {
+      const sessionToken = request.postDataJSON().session_token;
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(sessionToken.endsWith('synthetic-operator-2') ? 'synthetic-operator-2' : 'synthetic-operator') });
+    }
+    if (path === '/rest/v1/fermenters') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'synthetic-tank-2', number: 2, type: 'fermenter', capacity_tons: 4, cleanliness_status: 'free_dirty', cleaning_version: 1 },
+      { id: 'synthetic-tank-3', number: 3, type: 'fermenter', capacity_tons: 4, cleanliness_status: 'free_clean', cleaning_version: 1 },
+      { id: 'synthetic-tank-9', number: 9, type: 'fermenter', capacity_tons: 4, cleanliness_status: 'occupied', cleaning_version: 1 },
+      { id: 'synthetic-tank-11', number: 11, type: 'fermenter', capacity_tons: 4, cleanliness_status: 'occupied', cleaning_version: 1 },
+    ]) });
+    if (path === '/rest/v1/beer_types') return route.fulfill({ status: 200, headers, body: JSON.stringify([{ id: 'synthetic-beer', name: 'Test alus', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false }]) });
+    if (path === '/rest/v1/batches') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'synthetic-batch-9', batch_number: '269901', brew_year: 2026, sequence_number: 1, fermenter_id: 'synthetic-tank-9', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-12-10', status: 'active', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 1 },
+      { id: 'synthetic-batch-11', batch_number: '269902', brew_year: 2026, sequence_number: 2, fermenter_id: 'synthetic-tank-11', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-12-10', status: 'active', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 1 },
+    ]) });
+    if (path.startsWith('/rest/v1/')) return route.fulfill({ status: 200, headers, body: '[]' });
+    if (path.startsWith('/auth/v1/')) return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
+    return route.fulfill({ status: 200, headers, body: '[]' });
   });
+}
 
+async function login(page, apiRequests) {
   await page.goto('http://127.0.0.1:5199/', { waitUntil: 'networkidle' });
   await page.locator('#auth-form input[name="email"]').fill('operator@example.test');
   await page.locator('#auth-form input[name="password"]').fill('synthetic-password');
   await page.locator('#auth-form button[type="submit"]').click();
-  await page.locator('#operator-unlock-form select[name="operatorId"]').selectOption('synthetic-operator');
+  const operatorSelect = page.locator('#operator-unlock-form select[name="operatorId"]');
+  await operatorSelect.selectOption('synthetic-operator');
+  await page.locator('#operator-unlock-form input[name="pin"]').fill('0000');
+  await page.locator('#operator-unlock-form button[type="submit"]').click();
+  await page.getByRole('alert').getByText(/PIN nav pareizs/).waitFor();
+  assert.equal(await operatorSelect.inputValue(), 'synthetic-operator', 'wrong PIN retry keeps selected operator');
   await page.locator('#operator-unlock-form input[name="pin"]').fill('1234');
   await page.locator('#operator-unlock-form button[type="submit"]').click();
-  await page.getByRole('heading', { name: 'Kas jādara šodien?' }).waitFor().catch(async error => {
-    console.error('Synthetic login page body:', (await page.locator('body').innerText()).slice(0, 1200));
-    console.error('Synthetic login API requests:', apiRequests.join('\n'));
-    console.error('Synthetic login page errors:', pageErrors.join('\n'));
-    throw error;
-  });
+  await page.getByRole('heading', { name: 'Kas jādara šodien?' }).waitFor();
   assert.ok(apiRequests.includes('POST /rest/v1/rpc/create_operator_session'));
-  assert.ok(apiRequests.some(request => request.startsWith('GET /rest/v1/')));
-  assert.deepEqual(pageErrors, [], `Unhandled browser errors after synthetic PIN login: ${pageErrors.join('; ')}`);
-  console.log('Chrome walkthrough passed synthetic email + operator PIN login with empty 204 data responses');
-  await page.close();
+}
 
+try {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
     const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
     page.setDefaultTimeout(10000);
-    await page.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:5199/') ? route.continue() : route.abort());
-    await page.goto('http://127.0.0.1:5199/', { waitUntil: 'networkidle' });
-    const body = await page.locator('body').innerText();
-    assert.ok(body.includes('BrewTracker Pro') || body.includes('Kas šobrīd strādā?'));
-    const login = page.locator('#auth-form');
-    if (await login.count()) {
-      assert.ok(await login.locator('input[type=email]').count());
-      assert.ok(await login.locator('input[type=password]').count());
-    }
-    // In the unauthenticated local environment verify the access gate. Once
-    // a synthetic workspace is present, exercise the operational navigation.
-    const appText = await page.locator('body').innerText();
-    if (appText.includes('Tvertnes')) {
-      await page.getByText('Tvertnes', { exact: true }).first().click();
-      assert.match(await page.locator('body').innerText(), /Tvertne|Tvertnes|Apgaita/);
-      const tasks = page.getByText('Darbi', { exact: true }).first();
-      if (await tasks.count()) { await tasks.click(); assert.match(await page.locator('body').innerText(), /Darbi|darbi/); }
-      const analysis = page.getByText('Analīze', { exact: true }).first();
-      if (await analysis.count()) { await analysis.click(); assert.match(await page.locator('body').innerText(), /analīze|Analīze/); }
-    }
-    console.log(`Chrome walkthrough passed at ${viewport.width}x${viewport.height}`);
+    const pageErrors = [];
+    const apiRequests = [];
+    page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
+    page.on('dialog', (dialog) => dialog.accept());
+    await installSyntheticApi(page, apiRequests);
+    await login(page, apiRequests);
+    const sessionButton = page.getByRole('button', { name: /Aktīvais operators: Guntars/ });
+    await sessionButton.waitFor();
+    if (viewport.width < 700) assert.ok((await sessionButton.boundingBox()).width >= 44);
+    await sessionButton.click();
+    await page.getByRole('heading', { name: 'Aktīvs: Guntars' }).waitFor();
+    await page.getByRole('button', { name: 'Mainīt operatoru' }).click();
+    await page.locator('#operator-unlock-form select[name="operatorId"]').selectOption('synthetic-operator-2');
+    await page.locator('#operator-unlock-form input[name="pin"]').fill('1234');
+    await page.locator('#operator-unlock-form button[type="submit"]').click();
+    await page.getByRole('heading', { name: 'Kas jādara šodien?' }).waitFor();
+    await page.getByRole('button', { name: /Aktīvais operators: Jēška/ }).waitFor();
+    assert.ok(apiRequests.includes('POST /rest/v1/rpc/revoke_operator_session'), 'switch revoked the prior server session');
+    assert.match(await page.locator('body').innerText(), /Brīva · netīra/);
+    assert.match(await page.locator('body').innerText(), /Brīva · tīra/);
+    await page.getByRole('button', { name: 'Sākt jaunu partiju' }).click();
+    assert.equal(await page.locator('select[name="fermenterNumber"] option[value="2"]').isDisabled(), true, 'dirty vessel cannot be selected for a new batch');
+    await page.locator('[data-route="dashboard"]:visible').first().click();
+    const roundChoices = page.locator('[data-round-select]');
+    assert.equal(await roundChoices.count(), 2, 'active synthetic tanks can be selected for a round');
+    await page.locator('[data-round-start]').click();
+    await page.getByText('1 / 2 · Tvertne 9').waitFor();
+    await page.locator('[data-round-skip]').click();
+    await page.getByText('2 / 2 · Tvertne 11').waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText('2 / 2 · Tvertne 11').waitFor();
+    await page.locator('[data-round-next]').click();
+    await page.getByRole('heading', { name: /1 apmeklētas · 1 izlaistas no 2/ }).waitFor();
+    await page.locator('[data-round-clear]').click();
+    await page.locator('[data-open-batch="synthetic-batch-9"]').click();
+    await page.locator('#measurement-form [name="gravity"]').fill('1050');
+    await page.locator('#measurement-form [name="ph"]').fill('47');
+    await page.locator('#measurement-form [name="temperature"]').fill('19.5');
+    await page.locator('#measurement-form button.primary').click();
+    await page.getByText('pH 47 nav derīgs. Vai domāji 4.7?').waitFor();
+    assert.ok(!apiRequests.includes('POST /rest/v1/rpc/save_measurement_group'), 'invalid pH is rejected before any write');
+    await page.locator('[data-route="dashboard"]:visible').first().click();
+    await page.locator('[data-route="tasks"]:visible').first().click();
+    assert.match(await page.locator('body').innerText(), /Darbi/);
+    await page.locator('[data-route="analytics"]:visible').first().click();
+    assert.match(await page.locator('body').innerText(), /analīzei|Analīzei/);
+    const chart = await page.evaluate(async () => {
+      const { enhanceAccessibleUi } = await import('/src/ui-foundation.js');
+      const host = document.createElement('article');
+      host.className = 'analysis-metric-card';
+      host.innerHTML = '<div class="analysis-chart"><div class="chart-plot"><button class="chart-point" data-chart-point="Partija #test · 3. diena · Blīvums: 1014" aria-label="Mērījuma punkts"></button></div></div><p class="chart-readout" aria-live="polite">Uzej uz punkta</p>';
+      document.querySelector('#app').append(host);
+      enhanceAccessibleUi(host);
+      host.querySelector('[data-chart-point]').focus();
+      return { readout: host.querySelector('.chart-readout').textContent, hasRoundPoint: getComputedStyle(host.querySelector('.chart-point'), '::before').borderRadius };
+    });
+    assert.match(chart.readout, /Partija #test.*Blīvums: 1014/);
+    await page.locator('[data-route="history"]:visible').first().click();
+    await page.locator('[data-history-query]').waitFor();
+    assert.match(await page.locator('.history-filter-count').innerText(), /Rādītas 0 no 0/);
+    await page.getByRole('button', { name: /Aktīvais operators: Jēška/ }).click();
+    await page.getByRole('button', { name: 'Iziet no kopīgā konta' }).click();
+    await page.locator('#auth-form').waitFor();
+    assert.ok(apiRequests.includes('POST /auth/v1/logout'));
+    assert.deepEqual(pageErrors, [], `Unhandled browser errors at ${viewport.width}px: ${pageErrors.join('; ')}`);
+    console.log(`Chrome walkthrough passed synthetic PIN retry, session switch/sign-out, tasks and analytics at ${viewport.width}x${viewport.height}`);
     await page.close();
   }
 } finally {

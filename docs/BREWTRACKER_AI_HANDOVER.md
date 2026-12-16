@@ -382,7 +382,7 @@ Sinhronizācijā:
 5. klients dažās darba statusa pārejās pārlādē servera stāvokli un vienreiz mēģina vēlreiz;
 6. ja konflikts paliek, operators nedrīkst pieņemt, ka lokālais skats ir patiesība.
 
-Procesa darbība un ar to sasaistīts mērījums tiek sūtīti kā `processBundle`, lai serveris tos izpilda vienā transakcijā. Vairāku darbību ievadē papildu darbības tiek rakstītas ar to pašu laiku, un galvenā darbība tiek sasaistīta ar mērījuma bunduli.
+Procesa darbība un ar to sasaistīts mērījums tiek sūtīti kā `processBundle`, lai serveris tos izpilda vienā transakcijā. Viena mērījuma grupa var saturēt vairākas darbības; katrai darbībai ir savs faktiskais laiks, un tukšs darbības laiks nozīmē mērījuma laiku.
 
 ## 18. Web Push un rezerves kopijas
 
@@ -413,6 +413,8 @@ Migrācijas ir kumulatīvas. Ja produkcija ir atpalikusi, tās jāpalaiž secīg
 | `202612080015_delete_active_measurements.sql` | Aktīvu mērījumu dzēšana |
 | `202612100016_fix_three_digit_batch_sequence.sql` | Trīsciparu kārtas numuri |
 | `202612150017_correct_linked_active_measurements.sql` | Ar darbību saistītu aktīvu kļūdainu mērījumu dzēšana |
+| `202612160018_measurement_group.sql` | Mērījuma un vairāku procesa darbību atomiska saglabāšana ar idempotentu pieprasījuma ID |
+| `202612160019_edit_measurement.sql` | Aktīva mērījuma versijots labojums ar operatora sesiju, pamatojumu un auditu |
 
 Pēc GitHub `main` izmaiņām jānotiek Netlify deploy. Pirms apgalvot, ka funkcija darbojas produkcijā, ir jāapstiprina:
 
@@ -451,4 +453,14 @@ Pēc GitHub `main` izmaiņām jānotiek Netlify deploy. Pirms apgalvot, ka funkc
 - BeerSmith importē tikai to, kas ir avotā; vecās piezīmes ir nevienmērīgas kvalitātes.
 - PDF ģenerē pārlūks, tādēļ gala PDF precīzs izkārtojums var atšķirties atkarībā no pārlūka drukas dialoga.
 - Web Push reālā plānotā piegāde ir jāverificē katrā ierīcē, arī tad, ja abonements jau ir tabulā.
+
+## 23. BrewTracker Pro 2.0 UI/UX lokālā pārbaude (2026-12-16)
+
+- `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md` ir aktuālais pierādījumu žurnāls; `docs/BREWTRACKER_USER_GUIDE.md` ir operatora pamācība.
+- Pievienots pārlūka apgaitas stāvoklis pēc darītavas/operatora lokālajā `localStorage`. Tas atjaunojas tajā pašā pārlūkā pēc pārlādes, bet nav sinhronizēts starp ierīcēm vai serveri.
+- PIN pārbaudes kļūdas saglabā operatora izvēli. Aktīvās sesijas pogā redzams operators, un maiņas darbība vispirms atsauc esošo sesiju caur esošo `revoke_operator_session` RPC.
+- Analīzes diagrammu prezentācijai integrēts `src/chart-presentation.js` no saglabātā `stash@{0}`. Tas pārtrauc līniju pie trūkstošiem dienu mērījumiem, rāda tikai ierakstītas fāzes un izmanto Rīgas laiku rīkpadomiem. Stash paliek kā rezerves kopija.
+- Vēsturē pievienoti lokāli meklēšanas/alus/datuma filtri; trūkstošie vārīšanas datumi paliek nezināmi.
+- Pārbaudes pēc šīm izmaiņām: Chrome E2E 390×844 un 1365×900; Vitest 121/121; `scripts/test-measurement-group.mjs` PGlite migrāciju regresija; Vite build ar 397,71 kB sākuma JS chunk un bez 500 kB brīdinājuma.
+- Šie rezultāti apliecina tikai lokālu kodu/testa vidi. Tie neapliecina migrācijas produkcijā, GitHub push vai Netlify deploy, reālu lietotāja mērījuma saglabāšanu, PWA instalāciju vai 07:00 `Europe/Riga` Push piegādi.
 

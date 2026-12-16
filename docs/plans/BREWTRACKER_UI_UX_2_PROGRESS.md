@@ -50,3 +50,35 @@ Pilnais Goal paliek aktīvs. Neviens viss posms netiek uzskatīts par pabeigtu t
 - Lunai vispirms pabeigt 2. posma mobilās vēstures kartītes un labojumu izvēlni, pēc tam 3. posma tvertņu prioritātes un apgaitu. Pilnais Goal paliek atvērts.
 
 Pilnā produkcijas sinhronizācija nav pārbaudīta.
+
+## 16.12.2026 · pilnā UI/UX Goal lokālais turpinājums
+
+### Stāvoklis un integrācija
+
+- Sākuma commit: `dccda404d05befc7791435271a2a5d29aec57055`; darba koks sākumā saturēja tikai PIN/sesijas UI izmaiņas. Atrasts `stash@{0}` no `9e14bac`; tā analīzes prezentācijas kods un testi bija derīgi un nemainīja fizikas aprēķinus. Integrēti tikai `chart-presentation.js`, gap/timestamp/phase marker uzlabojumi, pieejamā punkta nolasīšanas labojums un testi. Stash apzināti saglabāts kā atkopšanas kopija.
+- Migrāciju direktorijā jaunākās ir `202612160018_measurement_group.sql` un `202612160019_edit_measurement.sql`; ja produkcijā to vēl nav, vispirms 018, pēc tam 019, pirms jaunā klienta izvietošanas. Šajā darbā migrācijas uz produkciju netika palaistas. 018 un 019 ir papildinošas, iepriekšējās migrācijas netika pārrakstītas; vecā klienta saderība reālā projektā vēl jāpārbauda.
+
+### Posmu pierādījumi
+
+- **0. posms:** pārbaudīts `git status`, pēdējie pieci commit, stash un visu migrāciju nosaukumu inventārs. Produkcijas datubāzes migrāciju statuss no lokālās vides nav nosakāms.
+- **1. posms:** operatora PIN skats tagad saglabā izvēlēto profilu kļūdaina PIN atkārtojumā, parāda statusu un pieejamu 4–8 ciparu ievadi. Augšējā josla rāda operatora sesiju; maiņa/iziešana vispirms izsauc esošo sesijas atsaukšanu. Esošās autentifikācijas/RPC robežas nav mainītas.
+- **2. posms:** iepriekšējā mērījuma lauku atsauce un komata/punkta ievade paliek spēkā. Labojuma 019 audit/versijas scenāriji pārbaudīti ar `node scripts/test-measurement-group.mjs` PGlite vidē. Chrome scenārijā kļūdains pH tiek noraidīts ar saprotamu `4.7` ieteikumu, neveicot saglabāšanas RPC.
+- **3. posms:** aktīvo tvertņu prioritāte paliek darba termiņš un stabils tvertnes numurs. Apgaitā var izvēlēties aktīvās tvertnes, atzīmēt apmeklētu/izlaistu, pabeigt un redzēt kopsavilkumu. Progresu glabā lokālais pārlūks pēc darītavas/operatora un tas pārdzīvo pārlādi; tas nav starpierīču sinhronizēts.
+- **4. posms:** esošie darbu/paziņojumu statusi nav mainīti. Chrome scenārijā pārbaudīta Darbu skata atvēršana; darbu pāreju un nedēļas nogales domēna pārbaudes paliek `work-items`/`push-tasks` vienību testos. Šajā E2E netika simulēta Push piegāde.
+- **5. posms:** pievienota faktisko novērojumu līniju sadalīšana pie iztrūkstošām dienām, skaidras dienu atzīmes, faktisko darbību fāžu orientieri un Rīgas laika punkta norādes. `null` novērojuma vērtība netiek zīmēta kā nulle. CO₂/formulu datnes nav mainītas.
+- **6. posms:** esošais CO₂ bloks un fizikas aprēķini nav mainīti. E2E atver analīzes/CO₂ navigācijas ceļu; drošības/formulu vienību testi paliek spēkā. Padomdevēja fizikālie rezultāti šajā darbā netika pārkalibrēti.
+- **7. posms:** vēstures skats ieguva alus/partijas/tvertnes meklēšanu un alus/datuma filtrus; trūkstošs vārīšanas datums netiek izdomāts. Pievienota [lietotāja pamācība](../BREWTRACKER_USER_GUIDE.md) un atjaunināts AI handover ar migrācijām 018–019 un lokālās/produkcijas robežu. Esošais PDF jau rādīja tikai CF bruto litrus; PDF drukas izkārtojums konkrētā ierīcē netika pārbaudīts.
+
+### Pārbaudes
+
+- `npm run test:e2e`: iziets Chrome 390×844 un 1365×900; pārbaudīts PIN neveiksmīgs mēģinājums/atkārtojums, operatora maiņa ar revoke RPC, iziešana no kopīgā konta, tīras/netīras tvertnes, netīras tvertnes neizvēlēšanās partijai, apgaitas izvēle/izlaišana/pārlāde/kopsavilkums, pH 47 brīdinājums, analīzes, vēstures un diagrammas pieejamības pamats. Visi API pieprasījumi ir sintētiski un pārtverti lokāli.
+- `npm test`: 121/121 testi, 23 faili.
+- `node scripts/test-measurement-group.mjs`: “Atomic group regression passed”; lokāla PGlite datubāze, 018–019 un sintētiski lietotāji, produkcijas dati nav izmantoti.
+- `npm run build`: izdevās; sākuma JavaScript chunk ir 397,71 kB, nav `>500 kB` brīdinājuma.
+
+### Vēl jāpārbauda ārpus lokālās vides
+
+- GitHub push/netlify deploy vēl jāfiksē atsevišķi pēc commit. Supabase SQL Editor produkcijā jāpārbauda, vai 018 un 019 jau ir, un trūkstošās jāpalaiž secībā.
+- Reālā operatora PIN, saglabāts mērījums/pārlāde un faktiskā operatora audita rinda jāapstiprina staging/produkcijā bez sintētisku mērījumu ievades lietotāja partijās.
+- PWA, 07:00 `Europe/Riga` Web Push, Netlify grafiks un reāla iPhone/Android instalācija šajā lokālajā testā nav pierādīti.
+- Pilna PDF drukas pārbaude uz konkrētās ierīces un pārlūka paliek ārpus Chrome E2E.

@@ -2,8 +2,8 @@
 export function enhanceAccessibleUi(root) {
   root.querySelectorAll('[data-chart-point]').forEach((point) => {
     const show = () => {
-      const readout = point.closest('.analysis-chart')?.nextElementSibling;
-      if (readout?.classList.contains('chart-readout')) readout.textContent = point.dataset.chartPoint;
+      const readout = point.closest('.analysis-metric-card')?.querySelector('.chart-readout');
+      if (readout) readout.textContent = point.dataset.chartPoint;
     };
     point.addEventListener('pointerenter', show);
     point.addEventListener('focus', show);
