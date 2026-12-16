@@ -67,6 +67,7 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
       dryHop2Gravity: batch.dry_hop_2_gravity,
       coolingGravity: batch.cooling_gravity,
       co2Target: Number(batch.co2_target),
+      fermentationTemperature: batch.fermentation_temperature_c == null ? null : Number(batch.fermentation_temperature_c),
       createdBy: batch.created_by,
       createdAt: batch.created_at,
       finishedAt: batch.finished_at,
@@ -132,7 +133,7 @@ export async function syncEvent(state, event, breweryId, sessionToken) {
         expected_version: event.expectedVersions?.batch ?? 0,
         beer_expected_version: event.expectedVersions?.beer ?? 0,
         beer: { id: beer.id, expected_version: event.expectedVersions?.beer ?? 0, name: beer.name, og_target: beer.ogTarget, fg_target: beer.fgTarget, spund_gravity: beer.spundGravity, has_dry_hop: beer.hasDryHop, dry_hop_gravity: beer.dryHopGravity, dry_hop_2_gravity: beer.dryHop2Gravity, cooling_gravity: beer.coolingGravity, co2_target: beer.co2Target },
-        item: { id: batch.id, beer_type_id: beer.id, fermenter_id: fermenter.id, batch_number: batch.batchNumber, brew_year: batch.year, sequence_number: batch.sequence, volume_tons: batch.volumeTons, brew_date: batch.brewDate, status: batch.status, og_target: batch.ogTarget, fg_target: batch.fgTarget, spund_gravity: batch.spundGravity, has_dry_hop: batch.hasDryHop, dry_hop_gravity: batch.dryHopGravity, dry_hop_2_gravity: batch.dryHop2Gravity, cooling_gravity: batch.coolingGravity, co2_target: batch.co2Target, finished_at: batch.finishedAt || null },
+        item: { id: batch.id, beer_type_id: beer.id, fermenter_id: fermenter.id, batch_number: batch.batchNumber, brew_year: batch.year, sequence_number: batch.sequence, volume_tons: batch.volumeTons, brew_date: batch.brewDate, status: batch.status, og_target: batch.ogTarget, fg_target: batch.fgTarget, spund_gravity: batch.spundGravity, has_dry_hop: batch.hasDryHop, dry_hop_gravity: batch.dryHopGravity, dry_hop_2_gravity: batch.dryHop2Gravity, cooling_gravity: batch.coolingGravity, co2_target: batch.co2Target, fermentation_temperature_c: batch.fermentationTemperature ?? null, finished_at: batch.finishedAt || null },
       },
     };
     if (event.entity === "processBundle") {
@@ -152,7 +153,7 @@ export async function syncEvent(state, event, breweryId, sessionToken) {
     if (!fermenter) throw new Error("Tvertnes dati nav ielādēti no Supabase.");
     payload = {
       beer: { id: beer.id, expected_version: event.beerExpectedVersion ?? beer.version ?? 0, name: beer.name, og_target: beer.ogTarget, fg_target: beer.fgTarget, spund_gravity: beer.spundGravity, has_dry_hop: beer.hasDryHop, dry_hop_gravity: beer.dryHopGravity, dry_hop_2_gravity: beer.dryHop2Gravity, cooling_gravity: beer.coolingGravity, co2_target: beer.co2Target },
-      batch: { id: batch.id, beer_type_id: beer.id, fermenter_id: fermenter.id, batch_number: batch.batchNumber, brew_year: batch.year, sequence_number: batch.sequence, volume_tons: batch.volumeTons, brew_date: batch.brewDate, status: batch.status, og_target: batch.ogTarget, fg_target: batch.fgTarget, spund_gravity: batch.spundGravity, has_dry_hop: batch.hasDryHop, dry_hop_gravity: batch.dryHopGravity, dry_hop_2_gravity: batch.dryHop2Gravity, cooling_gravity: batch.coolingGravity, co2_target: batch.co2Target, finished_at: batch.finishedAt || null },
+      batch: { id: batch.id, beer_type_id: beer.id, fermenter_id: fermenter.id, batch_number: batch.batchNumber, brew_year: batch.year, sequence_number: batch.sequence, volume_tons: batch.volumeTons, brew_date: batch.brewDate, status: batch.status, og_target: batch.ogTarget, fg_target: batch.fgTarget, spund_gravity: batch.spundGravity, has_dry_hop: batch.hasDryHop, dry_hop_gravity: batch.dryHopGravity, dry_hop_2_gravity: batch.dryHop2Gravity, cooling_gravity: batch.coolingGravity, co2_target: batch.co2Target, fermentation_temperature_c: batch.fermentationTemperature ?? null, finished_at: batch.finishedAt || null },
     };
   } else {
     const batch = state.batches.find((item) => item.measurements.some((child) => child.id === event.entityId) || item.actions.some((child) => child.id === event.entityId) || (item.packagingRuns || []).some((child) => child.id === event.entityId));
@@ -170,7 +171,7 @@ export async function syncEvent(state, event, breweryId, sessionToken) {
       throw new Error("Neatbalstīts sinhronizācijas ieraksts.");
     }
   }
-  const rpcName = event.workItemId ? "sync_operator_work_event_v5" : "sync_operator_event_v5";
+  const rpcName = event.workItemId ? "sync_operator_work_event_v6" : "sync_operator_event_v6";
   const rpcArgs = {
     session_token: sessionToken,
     expected_operator_id: event.operatorId,

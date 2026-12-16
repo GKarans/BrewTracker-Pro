@@ -42,10 +42,13 @@ describe("loss ledger", () => {
     expect(sql).toContain("sync_operator_event_v4");
   });
 
-  it("keeps the source-to-centrifuge entry optional in the filtration form", () => {
+  it("shows only the batch volume and centrifuge counter in volume-entry UI", () => {
     const main = fs.readFileSync("src/main.js", "utf8");
-    expect(main).toContain('name="sourceDrawnLiters" type="number" min="0" step="1" placeholder="Piem., ${Math.round(volume * 1000)}"');
-    expect(main).toContain('data.sourceDrawnLiters === "" ? null');
-    expect(main).toContain("Plānotā daļa ir ${Math.round(volume * 1000)} l; tā netiek saglabāta kā mērījums.");
+    expect(main).toContain('name="volumeTons" type="number" min="0.1" max="4"');
+    expect(main).toContain('name="centrifugeLiters" type="number" min="0" step="1"');
+    expect(main).not.toContain('name="sourceDrawnLiters"');
+    expect(main).not.toContain('name="briteReceivedLiters"');
+    expect(main).not.toContain('name="packagedLiters"');
+    expect(main).toContain("Caur CF ${run.centrifugeLiters != null");
   });
 });

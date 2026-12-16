@@ -336,11 +336,9 @@ Grafiku pozīcijai ir atsevišķs `chartDay`: daļēja fermentācijas diena, apr
 Zudumu ekrāna mērķis nav radīt nepatiesi precīzu bilanci. Galvenie rādītāji ir:
 
 1. partijas nominālais apjoms;
-2. aprēķinātais vārkatla atlikums;
-3. caur centrifūgu izgājušie litri;
-4. Dzidrā saņemtie litri, ja tie ir mērīti.
+2. caur centrifūgu izgājušie litri pēc bruto skaitītāja.
 
-Centrifūgas bruto skaitītājs tiek turēts atsevišķi, jo discharge un tīrīšanas šķidrums padara to lielāku par produktu, kas nonācis Dzidrā. PDF atskaitē saglabāta tikai centrifūgas plūsma, lai neizdrukātu maldinošas atvasinātas starpības.
+Centrifūgas bruto skaitītājs var ietvert discharge un tīrīšanas šķidrumu, tāpēc tas nav Dzidrā saņemtais produkta daudzums. UI un PDF uzrāda partijas nominālo apjomu un CF bruto plūsmu; agrākie ievades lauki un datubāzes ieraksti tiek saglabāti, bet no jaunās ievades plūsmas izņemti.
 
 Filtrācijas un pildīšanas cikli var būt vairāki vienai partijai. Pildīšanas dati var glabāt FG, pH, temperatūru un CO₂ katram ciklam. Pēc procesa pabeigšanas tvertne tiek atbrīvota kā netīra, nevis automātiski gatava.
 
@@ -470,9 +468,10 @@ Pēc GitHub `main` izmaiņām jānotiek Netlify deploy. Pirms apgalvot, ka funkc
 
 ## 16.12.2026 · UI/UX 2.0 Goal turpinājums
 
-- Lokālais statusa žurnāls ir `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md`; jaunākās implementācijas ietver QR saiti ar parasto PIN vārtu plūsmu, līdz divām izvēlamām vēsturiskām līknēm, skāriena datu punkta nolasīšanu, partijas CSV, lokālas lasāmības/neaktivitātes preferences un auditētu CO₂ ierīces kalibrācijas žurnālu.
+- Lokālais statusa žurnāls ir `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md`; jaunākās implementācijas ietver līdz divām izvēlamām vēsturiskām līknēm, skāriena datu punkta nolasīšanu, partijas CSV, lokālas lasāmības/neaktivitātes preferences un auditētu CO₂ ierīces kalibrācijas žurnālu.
 - Jaunās migrācijas ir `supabase/migrations/202612160018_measurement_group.sql`, `202612160019_edit_measurement.sql` un `202612160020_co2_calibration_log.sql`; secība ir 018 → 019 → 020. Tās lokāli pārbaudītas PGlite sintētiskā vidē, ne produkcijā. Atsevišķs Supabase testa projekts nav obligāts, bet tas izolē RLS/autentifikācijas un rezerves kopijas atjaunošanas pārbaudes no darba datiem.
-- QR pakotne tiek dinamiski ielādēta, kad atver QR darbību. Nekas neizmaina karbonizācijas vai zudumu fiziku. CSV izlaiž trūkstošus mērījumus kā tukšus.
+- Tvertņu QR darbība un tās pakotne ir noņemtas pēc operatora pieprasījuma. Nekas neizmaina karbonizācijas vai zudumu fiziku. CSV izlaiž trūkstošus mērījumus kā tukšus.
+- Jaunai partijai rūgšanas temperatūru var saglabāt kā izvēles plāna vērtību. Tā atrodas atsevišķā `batches.fermentation_temperature_c` laukā un netiek ievietota faktisko temperatūras mērījumu līknē. Migrācija `202612170021_batch_fermentation_temperature.sql` seko pēc 018–020 un vēl nav piemērota produkcijā.
 - E2E API ir pārtverts un lieto tikai sintētiskus datus. Neuztvert lokālo PGlite migrāciju pārbaudi kā produkcijas RLS, Netlify, PWA, Push vai rezerves atjaunošanas pierādījumu. Šie kontrolpunkti ir uzskaitīti progresa un operatīvās izcilības plānā.
 
 

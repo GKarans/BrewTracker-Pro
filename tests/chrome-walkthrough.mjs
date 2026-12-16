@@ -10,7 +10,7 @@ const server = await createServer({ server: { host: '127.0.0.1', port: 5199, str
 await server.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
-async function installSyntheticApi(page, apiRequests) {
+async function installSyntheticApi(page, apiRequests, testState) {
   let calibrationWritten = false;
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -67,14 +67,18 @@ async function installSyntheticApi(page, apiRequests) {
       { id: 'history-a-dh', batch_id: 'synthetic-history-a', action_type: 'dry_hop', performed_at: '2026-11-18T07:00:00Z' },
       { id: 'history-b-dh', batch_id: 'synthetic-history-b', action_type: 'dry_hop', performed_at: '2026-11-20T07:00:00Z' },
     ]) });
-    if (path === '/rest/v1/measurements') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+    if (path === '/rest/v1/measurements') {
+      const measurements = [
+      { id: 'synthetic-measurement-active-early', batch_id: 'synthetic-batch-9', measured_at: '2026-12-11T07:16:00Z', created_at: '2026-12-11T07:18:00Z', gravity: 1040, ph: 5.0, temperature_c: 20, pressure_bar: 0.3, co2_vol: 2.2, operator_id: 'synthetic-operator', version: 1 },
       { id: 'synthetic-measurement-active', batch_id: 'synthetic-batch-9', measured_at: '2026-12-15T07:16:00Z', created_at: '2026-12-15T07:18:00Z', gravity: 1014, ph: 4.7, temperature_c: 20.5, pressure_bar: 0.8, co2_vol: 2.5, operator_id: 'synthetic-operator', version: 1 },
       { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, co2_vol: 2.2, operator_id: 'synthetic-operator' },
       { id: 'history-a-0-later', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T15:00:00Z', created_at: '2026-11-10T15:02:00Z', gravity: 1048, ph: 5.1, temperature_c: 18, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
       { id: 'history-a-1', batch_id: 'synthetic-history-a', measured_at: '2026-11-13T09:00:00Z', created_at: '2026-11-13T09:02:00Z', gravity: 1020, ph: 4.5, temperature_c: 18, pressure_bar: 0.8, operator_id: 'synthetic-operator' },
       { id: 'history-b-0', batch_id: 'synthetic-history-b', measured_at: '2026-11-12T09:00:00Z', created_at: '2026-11-12T09:02:00Z', gravity: 1052, ph: 5.1, temperature_c: 19, pressure_bar: 0.5, co2_vol: 2.3, operator_id: 'synthetic-operator' },
       { id: 'history-b-1', batch_id: 'synthetic-history-b', measured_at: '2026-11-15T09:00:00Z', created_at: '2026-11-15T09:02:00Z', gravity: 1018, ph: 4.4, temperature_c: 19, pressure_bar: 0.9, operator_id: 'synthetic-operator' },
-    ]) });
+      ];
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(testState.includeGapReading ? measurements : measurements.filter((item) => item.id !== 'synthetic-measurement-active-early')) });
+    }
     if (path === '/rest/v1/audit_log') return route.fulfill({ status: 200, headers, body: JSON.stringify(calibrationWritten ? [
       { id: 1, operator_id: 'synthetic-operator-2', table_name: 'co2_calibration', new_data: { device_name: 'CBox tests', calibrated_at: '2026-12-16T10:00:00Z', note: 'Sintētiska pārbaude' }, created_at: '2026-12-16T10:05:00Z' },
     ] : []) });
@@ -107,9 +111,10 @@ try {
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     const apiRequests = [];
+    const testState = { includeGapReading: false };
     page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
     page.on('dialog', (dialog) => dialog.accept());
-    await installSyntheticApi(page, apiRequests);
+    await installSyntheticApi(page, apiRequests, testState);
     await login(page, apiRequests);
     const sessionButton = page.getByRole('button', { name: /Aktīvais operators: Guntars/ });
     await sessionButton.waitFor();
@@ -125,12 +130,10 @@ try {
     assert.ok(apiRequests.includes('POST /rest/v1/rpc/revoke_operator_session'), 'switch revoked the prior server session');
     assert.match(await page.locator('body').innerText(), /Brīva · netīra/);
     assert.match(await page.locator('body').innerText(), /Brīva · tīra/);
-    await page.locator('[data-vessel-qr="9"]').click();
-    await page.getByRole('heading', { name: 'QR saite uz tvertnes skatu' }).waitFor();
-    await page.locator('.qr-code img').waitFor();
-    assert.match(await page.locator('.vessel-qr-dialog input[readonly]').inputValue(), /[?&]tank=9/);
-    await page.locator('.vessel-qr-dialog .dialog-close').click();
+    assert.equal(await page.locator('[data-vessel-qr]').count(), 0, 'tank views no longer expose QR actions');
+    assert.equal(await page.locator('.qr-code').count(), 0, 'QR generation is removed from the operator interface');
     await page.getByRole('button', { name: 'Sākt jaunu partiju' }).click();
+    assert.equal(await page.locator('#batch-form [name="fermentationTemperature"]').count(), 1, 'new batch form accepts a planned fermentation temperature');
     assert.equal(await page.locator('select[name="fermenterNumber"] option[value="2"]').isDisabled(), true, 'dirty vessel cannot be selected for a new batch');
     await page.locator('[data-route="dashboard"]:visible').first().click();
     const roundChoices = page.locator('[data-round-select]');
@@ -174,6 +177,9 @@ try {
     await page.locator('#measurement-form button.primary').click();
     await page.getByText('pH 47 nav derīgs. Vai domāji 4.7?').waitFor();
     assert.ok(!apiRequests.includes('POST /rest/v1/rpc/save_measurement_group'), 'invalid pH is rejected before any write');
+    testState.includeGapReading = true;
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: 'Kas jādara šodien?' }).waitFor();
     await page.locator('[data-route="dashboard"]:visible').first().click();
     await page.locator('[data-route="tasks"]:visible').first().click();
     assert.match(await page.locator('body').innerText(), /Darbi/);
@@ -181,7 +187,8 @@ try {
     assert.match(await page.locator('body').innerText(), /analīze/);
     assert.match(await page.locator('body').innerText(), /Taprite 2701-BCT/);
     assert.equal(await page.locator('[data-analysis-batch]').count(), 0, 'analysis does not overlay individual historical batches');
-    assert.ok(await page.locator('.batch-line.current').count() > 0, 'the selected batch curve joins its own real readings');
+    const gravityCard = page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Blīvums' }) });
+    assert.equal(await gravityCard.locator('.batch-line.current').count(), 1, 'real readings from one active batch remain connected across multi-day gaps');
     assert.ok(await page.locator('.average-line').count() > 0, 'the completed-batch average is drawn separately');
     assert.equal(await page.locator('.batch-line.historical-overlay').count(), 0, 'unrelated batch points are not connected into the selected curve');
     assert.match(await page.locator('.analysis-metric-card').filter({ has: page.locator('h3', { hasText: 'Spiediens' }) }).innerText(), /2,26 vol pie 20,5 °C/);
@@ -235,15 +242,14 @@ try {
     await page.getByRole('button', { name: 'Iziet no kopīgā konta' }).click();
     await page.locator('#auth-form').waitFor();
     assert.ok(apiRequests.includes('POST /auth/v1/logout'));
-    await page.goto('http://127.0.0.1:5199/?tank=9', { waitUntil: 'networkidle' });
+    await page.goto('http://127.0.0.1:5199/', { waitUntil: 'networkidle' });
     await page.locator('#auth-form input[name="email"]').fill('operator@example.test');
     await page.locator('#auth-form input[name="password"]').fill('synthetic-password');
     await page.locator('#auth-form button[type="submit"]').click();
     await page.locator('#operator-unlock-form select[name="operatorId"]').selectOption('synthetic-operator');
     await page.locator('#operator-unlock-form input[name="pin"]').fill('1234');
     await page.locator('#operator-unlock-form button[type="submit"]').click();
-    await page.getByRole('heading', { name: 'Test alus' }).waitFor();
-    assert.equal(new URL(page.url()).searchParams.has('tank'), false, 'deep link is cleared after authenticated routing');
+    await page.getByRole('heading', { name: 'Kas jādara šodien?' }).waitFor();
     assert.deepEqual(pageErrors, [], `Unhandled browser errors at ${viewport.width}px: ${pageErrors.join('; ')}`);
     console.log(`Chrome walkthrough passed synthetic PIN retry, session switch/sign-out, tasks and analytics at ${viewport.width}x${viewport.height}`);
     await page.close();

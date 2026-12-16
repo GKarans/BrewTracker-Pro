@@ -1,6 +1,6 @@
 # BrewTracker Pro — īsā lietotāja pamācība
 
-Šī pamācība apraksta lietotnes esošo uzvedību pēc 2026-12-16 lokālā koda pārbaudes. Tā nav produkcijas deploy apliecinājums.
+Šī pamācība apraksta lietotnes esošo uzvedību pēc 2026-12-17 lokālā koda pārbaudes. Tā nav produkcijas deploy apliecinājums.
 
 ## 1. Ieeja un operatora sesija
 
@@ -10,6 +10,8 @@
 4. Sesijas pārslēgšana tiešsaistes projektā vispirms atsauc esošo sesiju serverī. Ja to nevar izdarīt, lietotne sesiju neatceļ lokāli un parāda kļūdu.
 
 ## 2. Tvertnes un apgaita
+
+Veidojot jaunu partiju, var norādīt plānoto rūgšanas temperatūru (−5 līdz 50 °C). Tā tiek glabāta kā partijas mērķis, netiek rādīta kā faktisks temperatūras mērījums un nav obligāta. Jaunajai klienta versijai vajadzīga migrācija 021; pirms tās izpildes šo versiju produkcijā neizvieto.
 
 - Tvertņu pārskatā aktīvās tvertnes tiek kārtotas pēc atvērtā darba steidzamības, vienādos gadījumos — pēc tvertnes numura. Var pārslēgt tvertņu filtrus un kartīšu/saraksta skatu.
 - Brīva, tīra tvertne ir pieejama jaunai partijai. Brīva, netīra tvertne ir jāmazgā; mazgāšanas žurnālā reģistrē S (sārms), A (akmensskābe) un D (dezinfekcija). Servera validācija joprojām bloķē partijas ievietošanu netīrā tvertnē.
@@ -46,9 +48,9 @@ Padomdevējā atšķirt trīs lietas: faktiski izmērīto izšķīdušo CO₂ ar
 - Partijas PDF ir pārlūka drukas atskaite; drukas logā izvēlēties “Saglabāt kā PDF”. A4 izkārtojumā tabulu galvenes atkārtojas jaunā lapā, bet tabulas rindas un diagrammas tiek turētas kopā, cik atļauj pārlūka drukas dzinis. Filtrācijas sadaļā ir CF bruto caurplūde litros; tā nav Dzidrā saņemtais neto apjoms. PDF ģenerēšana pati par sevi nepierāda, ka fails ir saglabāts.
 - Iestatījumos JSON ir atjaunošanai paredzēts eksports, CSV — pārskatīšanai. Atsevišķs Supabase testa projekts nav obligāts ikdienas darbam. Tas izolē migrāciju, RLS un rezerves kopijas atjaunošanas pārbaudes no darba datiem. Ja tāda projekta nav, lokāls PGlite/sintētisku datu tests pārbauda SQL pamatloģiku, bet nepārbauda Supabase autentifikāciju, RLS vidi un ārējās kopijas atjaunošanu. Eksporta/rezerves kopijas statuss nav tas pats, kas pierādīta ārēja kopija.
 
-## 6.1. Tvertņu QR, partijas CSV un CO₂ ierīces kalibrācija
+## 6.1. Partijas CSV un CO₂ ierīces kalibrācija
 
-- Tvertnes QR kodu var uzlīmēt uz tvertnes, lai telefonā uzreiz atvērtu pareizo tvertnes/partijas skatu, mazinot kļūdu, izvēloties tvertni garā sarakstā. Joprojām jāielogojas un jāievada operatora PIN; QR kods nav piekļuves atslēga un nesniedz publisku piekļuvi datiem.
+- Tvertņu QR funkcija ir noņemta; tvertni atver no lietotnes tvertņu saraksta.
 - Partijas skatā poga “CSV dati” lejupielādē tikai izvēlētās partijas mērījumus un procesa darbības. CSV atsevišķi uzrāda mērījuma/darbības laiku un ieraksta izveides laiku; tukšs lauks nozīmē, ka avotā vērtības nav.
 - Iestatījumu sadaļā “CO₂ aprīkojums” var reģistrēt ierīces faktisko kalibrēšanu. Tas ir auditēts aprīkojuma ieraksts, un tas pats par sevi nemaina alus CO₂ mērījumus vai aprēķinus. Kalibrācijas žurnālam vajadzīga tiešsaistes sesija un datubāzes migrācija 020.
 - “Lasāmība un sesijas bloķēšana” saglabā kontrasta, teksta izmēra un neaktivitātes bloķēšanas preferences šajā pārlūkā. Bloķēšana ir lokāla; citā ierīcē tā nepārceļas.

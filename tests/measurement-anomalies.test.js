@@ -25,8 +25,8 @@ describe("servera mērījumu noviržu aizsardzība", () => {
   });
 
   it("vecos rakstīšanas RPC aizstāj ar anomāliju konteksta versiju", () => {
-    expect(sync).toContain('"sync_operator_work_event_v5"');
-    expect(sync).toContain('"sync_operator_event_v5"');
+    expect(sync).toContain('"sync_operator_work_event_v6"');
+    expect(sync).toContain('"sync_operator_event_v6"');
     expect(migration).toContain("revoke all on function public.sync_operator_event_v2");
   });
 
