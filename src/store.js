@@ -1,4 +1,5 @@
 import { openDB } from "idb";
+import { normalizeAppState } from "./state-normalization.js";
 
 const DB_NAME = "brewtracker-pro";
 const STORE_NAME = "app-state";
@@ -37,8 +38,8 @@ async function database() {
 export async function loadState() {
   const db = await database();
   const stored = await db.get(STORE_NAME, STATE_KEY);
-  if (stored) return stored;
-  const initial = structuredClone(defaultState);
+  if (stored) return normalizeAppState(stored);
+  const initial = normalizeAppState(structuredClone(defaultState));
   initial.activeOperatorId = initial.operators[0].id;
   await db.put(STORE_NAME, initial, STATE_KEY);
   return initial;
@@ -46,7 +47,7 @@ export async function loadState() {
 
 export async function saveState(state, syncEvent = null) {
   const db = await database();
-  const next = structuredClone(state);
+  const next = normalizeAppState(structuredClone(state));
   if (syncEvent) {
     next.pendingSync.push({ id: crypto.randomUUID(), createdAt: new Date().toISOString(), ...syncEvent });
   }

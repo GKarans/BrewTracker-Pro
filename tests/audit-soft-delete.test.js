@@ -26,7 +26,7 @@ describe("audited reversible history", () => {
     expect(sync).toContain("expected_version: event.expectedVersion ?? event.expectedVersions?.batch ?? 0");
     expect(sync).toContain("filter((item) => !item.deleted_at)");
     expect(sync).toContain('supabase.rpc("list_deleted_batches"');
-    expect(sync).toContain("deletedBatches = throwOnError(deleted)");
+    expect(sync).toContain("deletedBatches = arrayOrEmpty(throwOnError(deleted))");
   });
 
   it("synchronizes a process and final packaging as atomic composite events", async () => {

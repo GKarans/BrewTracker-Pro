@@ -143,7 +143,7 @@ async function loadWorkspace() {
   state = await saveState(state);
   const { data: operators, error: operatorError } = await supabase.from("operators").select("id, name, is_active").order("created_at");
   if (operatorError) { operatorUnlockPage(`Neizdevās ielādēt operatorus: ${operatorError.message}`); return; }
-  state.operators = operators || [];
+  state.operators = Array.isArray(operators) ? operators : [];
   const rememberedOperator = sessionStorage.getItem(OPERATOR_ID_SESSION_KEY);
   const rememberedToken = sessionStorage.getItem(OPERATOR_TOKEN_SESSION_KEY);
   if (rememberedOperator && rememberedToken && state.operators.some((operator) => operator.id === rememberedOperator)) {

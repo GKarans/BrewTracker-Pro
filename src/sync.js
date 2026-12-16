@@ -1,6 +1,8 @@
 import { supabase } from "./supabase.js";
+import { arrayOrEmpty, normalizeAppState } from "./state-normalization.js";
 
 function throwOnError(result) {
+  if (!result || typeof result !== "object") throw new Error("Supabase atgrieza nederīgu atbildi.");
   if (result.error) throw result.error;
   return result.data;
 }
@@ -23,33 +25,34 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
     supabase.from("backup_restore_drills").select("*").order("created_at", { ascending: false }).limit(12),
   ]);
   [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills].forEach(throwOnError);
-  let deletedBatches = localState.deletedBatches || [];
+  let deletedBatches = arrayOrEmpty(localState?.deletedBatches);
   if (sessionToken) {
     const deleted = await supabase.rpc("list_deleted_batches", { session_token: sessionToken });
-    deletedBatches = throwOnError(deleted) || [];
+    deletedBatches = arrayOrEmpty(throwOnError(deleted));
   }
-  const activeBatchRows = batches.data.filter((item) => !item.deleted_at);
-  const activeMeasurements = measurements.data.filter((item) => !item.deleted_at);
-  const activeActions = actions.data.filter((item) => !item.deleted_at);
-  const activePackagingRuns = packagingRuns.data.filter((item) => !item.deleted_at);
-  return {
+  const [fermenterRows, beerTypeRows, batchRows, measurementRows, actionRows, packagingRows, workItemRows, workEventRows, cleaningRows, cleaningEventRows, volumeRows, advisoryRows, backupRows, restoreRows] = [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills].map((result) => arrayOrEmpty(result?.data));
+  const activeBatchRows = batchRows.filter((item) => !item.deleted_at);
+  const activeMeasurements = measurementRows.filter((item) => !item.deleted_at);
+  const activeActions = actionRows.filter((item) => !item.deleted_at);
+  const activePackagingRuns = packagingRows.filter((item) => !item.deleted_at);
+  return normalizeAppState({
     ...localState,
-    fermenters: fermenters.data.map((item) => ({
+    fermenters: fermenterRows.map((item) => ({
       ...item,
       cleanlinessStatus: item.cleanliness_status || "legacy_ready",
       cleanedAt: item.cleaned_at,
       cleanedBy: item.cleaned_by,
       cleaningVersion: item.cleaning_version || 1,
       consecutiveAcidSkips: item.consecutive_acid_skips || 0,
-      lastCleaningChemicals: item.last_cleaning_chemicals || [],
+      lastCleaningChemicals: arrayOrEmpty(item.last_cleaning_chemicals),
     })),
-    beerTypes: beerTypes.data.map((item) => ({ id: item.id, version: item.version || 1, name: item.name, ogTarget: item.og_target, fgTarget: item.fg_target, spundGravity: item.spund_gravity, hasDryHop: item.has_dry_hop, dryHopGravity: item.dry_hop_gravity, dryHop2Gravity: item.dry_hop_2_gravity, coolingGravity: item.cooling_gravity, co2Target: Number(item.co2_target) })),
+    beerTypes: beerTypeRows.map((item) => ({ id: item.id, version: item.version || 1, name: item.name, ogTarget: item.og_target, fgTarget: item.fg_target, spundGravity: item.spund_gravity, hasDryHop: item.has_dry_hop, dryHopGravity: item.dry_hop_gravity, dryHop2Gravity: item.dry_hop_2_gravity, coolingGravity: item.cooling_gravity, co2Target: Number(item.co2_target) })),
     batches: activeBatchRows.map((batch) => ({
       id: batch.id,
       batchNumber: batch.batch_number,
       year: batch.brew_year,
       sequence: batch.sequence_number,
-      fermenterNumber: fermenters.data.find((item) => item.id === batch.fermenter_id)?.number,
+      fermenterNumber: fermenterRows.find((item) => item.id === batch.fermenter_id)?.number,
       fermenterId: batch.fermenter_id,
       beerTypeId: batch.beer_type_id,
       volumeTons: Number(batch.volume_tons),
@@ -68,17 +71,17 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
       finishedAt: batch.finished_at,
       fermenterReleasedAt: batch.fermenter_released_at,
       version: batch.version || 1,
-      measurements: activeMeasurements.filter((item) => item.batch_id === batch.id).map((item) => { const link = item.process_action_id || workItems.data.find(w=>w.linked_measurement_id===item.id && w.linked_action_id)?.linked_action_id; const linkedAction = activeActions.find((action) => action.id === link); return { id: item.id, version: item.version || 1, measuredAt: item.measured_at, createdAt: item.created_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), co2MeasurementMethod: item.co2_measurement_method || null, note: item.note || "", operatorId: item.operator_id, processActionId: link, actionType: linkedAction?.action_type || null, warningCodes: item.warning_codes || [], warningDetails: item.warning_details || [], anomalyConfirmedAt: item.anomaly_confirmed_at, anomalyReason: item.anomaly_reason, anomalyBaselineId: item.anomaly_baseline_measurement_id }; }),
+      measurements: activeMeasurements.filter((item) => item.batch_id === batch.id).map((item) => { const link = item.process_action_id || workItemRows.find(w=>w.linked_measurement_id===item.id && w.linked_action_id)?.linked_action_id; const linkedAction = activeActions.find((action) => action.id === link); return { id: item.id, version: item.version || 1, measuredAt: item.measured_at, createdAt: item.created_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), co2MeasurementMethod: item.co2_measurement_method || null, note: item.note || "", operatorId: item.operator_id, processActionId: link, actionType: linkedAction?.action_type || null, warningCodes: arrayOrEmpty(item.warning_codes), warningDetails: arrayOrEmpty(item.warning_details), anomalyConfirmedAt: item.anomaly_confirmed_at, anomalyReason: item.anomaly_reason, anomalyBaselineId: item.anomaly_baseline_measurement_id }; }),
       actions: activeActions.filter((item) => item.batch_id === batch.id).map((item) => ({ id: item.id, version: item.version || 1, type: item.action_type, performedAt: item.performed_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), note: item.note || "", operatorId: item.operator_id })),
       packagingRuns: activePackagingRuns.filter((item) => item.batch_id === batch.id).map((item) => ({ id: item.id, version: item.version || 1, clientId: item.client_id, runNumber: item.run_number, volumeTons: Number(item.volume_tons), sourceDrawnLiters: item.source_drawn_liters == null ? null : Number(item.source_drawn_liters), centrifugeLiters: item.centrifuge_liters == null ? null : Number(item.centrifuge_liters), briteReceivedLiters: item.brite_received_liters == null ? null : Number(item.brite_received_liters), packagedLiters: item.packaged_liters == null ? null : Number(item.packaged_liters), volumeOverrideReason: item.volume_override_reason || null, status: item.status, filteredAt: item.filtered_at, packagedAt: item.packaged_at, gravity: item.gravity, ph: item.ph == null ? null : Number(item.ph), temperature: item.temperature_c == null ? null : Number(item.temperature_c), pressure: item.pressure_bar == null ? null : Number(item.pressure_bar), co2Vol: item.co2_vol == null ? null : Number(item.co2_vol), operatorId: item.operator_id })),
     })),
     deletedBatches: deletedBatches.map((item) => ({ id: item.id, batchNumber: item.batch_number, brewDate: item.brew_date, beerName: item.beer_name, version: item.version, deletedAt: item.deleted_at, deleteReason: item.delete_reason, deletedByName: item.deleted_by_name })),
-    workItems: workItems.data.map((item) => ({ id:item.id, batchId:item.batch_id, occurrenceKey:item.occurrence_key, type:item.work_type, label:item.label, source:item.source, dueAt:item.due_at, status:item.status, acceptedBy:item.accepted_by, acceptedAt:item.accepted_at, completedBy:item.completed_by, completedAt:item.completed_at, postponedBy:item.postponed_by, postponedAt:item.postponed_at, postponeReason:item.postpone_reason, skippedBy:item.skipped_by, skippedAt:item.skipped_at, skipReason:item.skip_reason, linkedMeasurementId:item.linked_measurement_id, linkedActionId:item.linked_action_id, version:item.version })),
-    workItemEvents: workItemEvents.data.map((item) => ({ id:item.id, workItemId:item.work_item_id, operatorId:item.operator_id, type:item.event_type, previousStatus:item.previous_status, newStatus:item.new_status, reason:item.reason, details:item.details, createdAt:item.created_at })),
-    cleaningCycles: cleaningCycles.data.map((item) => ({ id:item.id, fermenterId:item.fermenter_id, relatedBatchId:item.related_batch_id, startedAt:item.started_at, startedBy:item.started_by, completedAt:item.completed_at, completedBy:item.completed_by, usedAlkali:item.used_alkali, usedAcid:item.used_acid, usedDisinfectant:item.used_disinfectant, program:item.program, note:item.note })),
-    cleaningEvents: cleaningEvents.data.map((item) => ({ id:item.id, fermenterId:item.fermenter_id, cleaningCycleId:item.cleaning_cycle_id, relatedBatchId:item.related_batch_id, operatorId:item.operator_id, type:item.event_type, details:item.details, createdAt:item.created_at })),
-    volumeEvents: volumeEvents.data.map((item) => ({ id:item.id,batchId:item.batch_id,packagingRunId:item.packaging_run_id,stage:item.stage,liters:Number(item.liters),measured:item.is_measured,recordedAt:item.recorded_at,note:item.note,operatorId:item.operator_id })),
-    carbonationAdvisories: Object.fromEntries((carbonationAdvisories.data || []).map((item) => [item.batch_id, {
+    workItems: workItemRows.map((item) => ({ id:item.id, batchId:item.batch_id, occurrenceKey:item.occurrence_key, type:item.work_type, label:item.label, source:item.source, dueAt:item.due_at, status:item.status, acceptedBy:item.accepted_by, acceptedAt:item.accepted_at, completedBy:item.completed_by, completedAt:item.completed_at, postponedBy:item.postponed_by, postponedAt:item.postponed_at, postponeReason:item.postpone_reason, skippedBy:item.skipped_by, skippedAt:item.skipped_at, skipReason:item.skip_reason, linkedMeasurementId:item.linked_measurement_id, linkedActionId:item.linked_action_id, version:item.version })),
+    workItemEvents: workEventRows.map((item) => ({ id:item.id, workItemId:item.work_item_id, operatorId:item.operator_id, type:item.event_type, previousStatus:item.previous_status, newStatus:item.new_status, reason:item.reason, details:item.details, createdAt:item.created_at })),
+    cleaningCycles: cleaningRows.map((item) => ({ id:item.id, fermenterId:item.fermenter_id, relatedBatchId:item.related_batch_id, startedAt:item.started_at, startedBy:item.started_by, completedAt:item.completed_at, completedBy:item.completed_by, usedAlkali:item.used_alkali, usedAcid:item.used_acid, usedDisinfectant:item.used_disinfectant, program:item.program, note:item.note })),
+    cleaningEvents: cleaningEventRows.map((item) => ({ id:item.id, fermenterId:item.fermenter_id, cleaningCycleId:item.cleaning_cycle_id, relatedBatchId:item.related_batch_id, operatorId:item.operator_id, type:item.event_type, details:item.details, createdAt:item.created_at })),
+    volumeEvents: volumeRows.map((item) => ({ id:item.id,batchId:item.batch_id,packagingRunId:item.packaging_run_id,stage:item.stage,liters:Number(item.liters),measured:item.is_measured,recordedAt:item.recorded_at,note:item.note,operatorId:item.operator_id })),
+    carbonationAdvisories: Object.fromEntries(advisoryRows.map((item) => [item.batch_id, {
       confirmedTerminalGravity: item.confirmed_terminal_gravity,
       beerVolumeLiters: item.beer_volume_liters == null ? null : Number(item.beer_volume_liters),
       headspaceLiters: item.headspace_liters == null ? null : Number(item.headspace_liters),
@@ -90,11 +93,11 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
       altitudeMeters: item.altitude_meters == null ? null : Number(item.altitude_meters),
       hopCreepAcknowledged: item.hop_creep_acknowledged,
     }])),
-    backupExports: (backupExports.data || []).map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, schemaVersion:item.schema_version, rowCounts:item.row_counts, exportedAt:item.exported_at })),
-    backupRestoreDrills: (backupRestoreDrills.data || []).map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, sourceBreweryId:item.source_brewery_id, schemaVersion:item.schema_version, rowCounts:item.row_counts, status:item.status, details:item.details, createdAt:item.created_at })),
+    backupExports: backupRows.map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, schemaVersion:item.schema_version, rowCounts:item.row_counts, exportedAt:item.exported_at })),
+    backupRestoreDrills: restoreRows.map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, schemaVersion:item.schema_version, rowCounts:item.row_counts, status:item.status, details:item.details, createdAt:item.created_at })),
     pendingSync: [],
     breweryId,
-  };
+  });
 }
 
 export async function syncEvent(state, event, breweryId, sessionToken) {
