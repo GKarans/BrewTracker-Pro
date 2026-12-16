@@ -58,3 +58,14 @@ export async function clearLocalData() {
   const db = await database();
   await db.delete(STORE_NAME, STATE_KEY);
 }
+
+// Drafts use separate keys so a remote state refresh cannot overwrite input.
+export async function readMeasurementDraft(key) {
+  return (await database()).get(STORE_NAME, key);
+}
+
+export async function writeMeasurementDraft(key, value) {
+  const db = await database();
+  if (value === null) await db.delete(STORE_NAME, key);
+  else await db.put(STORE_NAME, value, key);
+}

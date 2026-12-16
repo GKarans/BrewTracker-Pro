@@ -113,6 +113,10 @@ h1,h2,strong { font-family:Manrope,sans-serif; }h1{font-size:clamp(28px,4vw,42px
 .previous-measurement dt { font-size:12px;color:var(--muted); }
 .previous-measurement dd { margin:3px 0 0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums; }
 .previous-measurement small { color:#bcd0dd;line-height:1.5; }
+.draft-status { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding:10px 0; }
+.draft-status .text-button { margin:0;min-height:44px;text-decoration:underline; }
+.draft-status [hidden] { display:none; }
+.save-notice { padding:14px;border:1px solid #477c5a;border-radius:12px;background:#142c1d;color:#c5f3d4; }
 @media(max-width:700px) { .chart-plot { height:140px; } }
 @media (min-width:701px) and (max-width:1100px) {
   .topbar { gap:8px;padding-inline:16px; }

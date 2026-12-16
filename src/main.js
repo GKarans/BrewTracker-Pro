@@ -1,5 +1,6 @@
 import "./styles.css";
 import { enhanceAccessibleUi } from "./ui-foundation.js";
+import { mountMeasurementDraft, flushMeasurementDraft, clearMeasurementDraft } from "./measurement-drafts.js";
 import { icons, createElement } from "lucide";
 import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
 import { loadState, saveState } from "./store.js";
@@ -23,6 +24,8 @@ let requestedWorkItemId = new URLSearchParams(location.search).get("work");
 let selectedAnalysisBeerId = null;
 let tankFilter = "all";
 let tankView = "cards";
+let measurementSubmitting = false;
+let lastMeasurementNotice = "";
 
 const OPERATOR_ID_SESSION_KEY = "brewtracker-operator-id";
 const OPERATOR_TOKEN_SESSION_KEY = "brewtracker-operator-session";
@@ -752,6 +755,17 @@ function batchDetail() {
   const heroActions = app.querySelector(".hero-actions");
   if (heroActions) heroActions.insertAdjacentHTML("afterbegin", `<button class="secondary" data-open-carbonation-advisor="${batch.id}">${icon("Gauge", 17)} CO₂ padomdevējs</button>`);
   const measurementForm = app.querySelector("#measurement-form");
+  if (measurementForm) {
+    mountMeasurementDraft(measurementForm, { breweryId: brewery?.id, dataVersion: state.breweryDataVersion, operatorId: state.activeOperatorId, batchId: batch.id });
+    if (lastMeasurementNotice) {
+      const notice = document.createElement("p");
+      notice.className = "save-notice";
+      notice.setAttribute("role", "status");
+      notice.textContent = lastMeasurementNotice;
+      measurementForm.before(notice);
+      lastMeasurementNotice = "";
+    }
+  }
   const latest = sortMeasurements(batch.measurements).at(-1);
   if (measurementForm && latest) {
     const measured = new Date(latest.measuredAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga", hourCycle: "h23", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -863,7 +877,13 @@ function confirmMeasurementWarnings(warnings, previous) {
 }
 
 async function submitMeasurement(form) {
+  if (measurementSubmitting) return;
+  measurementSubmitting = true;
+  form.inert = true;
+  const submitButton = form.querySelector('button.primary');
+  if (submitButton) submitButton.disabled = true;
   try {
+    await flushMeasurementDraft(form);
     const formData = new FormData(form);
     const data = Object.fromEntries(formData);
     const actionTypes = [...new Set(formData.getAll("actionTypes"))]
@@ -905,8 +925,20 @@ async function submitMeasurement(form) {
         await transitionWorkItem(work, "complete", { measurementId: measurement.id, actionId: action.id });
       }
     } else if (!await saveAndSync({ entity: "measurement", operation: "create", entityId: measurement.id, ...workFields })) return;
+    lastMeasurementNotice = state.pendingSync.some((event) => event.entityId === measurement.id || event.measurementId === measurement.id)
+      ? "Mērījums saglabāts ierīcē, gaida nosūtīšanu. Neievadi to atkārtoti."
+      : "Mērījums saglabāts serverī.";
+    try { await clearMeasurementDraft(form.dataset.draftKey); }
+    catch { lastMeasurementNotice += " Veco melnrakstu neizdevās notīrīt — neiesniedz to vēlreiz."; }
     render();
-  } catch (error) { document.querySelector("#measurement-error").textContent = error.message; }
+  } catch (error) {
+    const errorNode = document.querySelector("#measurement-error");
+    if (errorNode) errorNode.textContent = error.message;
+  } finally {
+    measurementSubmitting = false;
+    form.inert = false;
+    if (submitButton?.isConnected) submitButton.disabled = false;
+  }
 }
 
 async function deleteMeasurementRecord(measurementId) {
