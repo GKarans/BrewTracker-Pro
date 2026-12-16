@@ -1,6 +1,7 @@
 import "./styles.css";
 import { enhanceAccessibleUi } from "./ui-foundation.js";
 import { normalizeReading, prepareGroup, projectGroup } from "./measurement-group.js";
+import { orderActiveTanks } from "./tank-priority.js";
 import { clearSubmittedDraft } from "./store.js";
 import { archiveRejected, showRejected, mountMeasurementDraft, flushMeasurementDraft } from "./measurement-drafts.js";
 import { icons, createElement } from "lucide";
@@ -26,6 +27,8 @@ let requestedWorkItemId = new URLSearchParams(location.search).get("work");
 let selectedAnalysisBeerId = null;
 let tankFilter = "all";
 let tankView = "cards";
+let tankRoundNumbers = [];
+let tankRoundIndex = 0;
 let measurementSubmitting = false;
 let lastMeasurementNotice = "";
 
@@ -639,12 +642,14 @@ function dashboard() {
     const group = tank.type === "brite" ? "brite" : vesselIsOccupied(tank.number) ? "active" : vesselIsReady(tank.number) ? "ready" : "dirty";
     groups[group].push(tank);
   }
-  const dueByBatch = new Set(dailyTaskItems().map((task) => task.batch?.id));
-  const urgent = (tank) => batches.some((batch) => batch.fermenterNumber === tank.number && !batch.fermenterReleasedAt && dueByBatch.has(batch.id));
-  groups.active.sort((a, b) => Number(urgent(b)) - Number(urgent(a)) || a.number - b.number);
+  groups.active = orderActiveTanks(groups.active, batches, state.workItems?.length ? state.workItems : dailyTaskItems());
+  tankRoundNumbers = tankRoundNumbers.filter(number => batches.some(batch => batch.fermenterNumber === number));
+  const roundPanel = tankRoundNumbers.length
+    ? `<section class="panel full"><h2>Apgaita</h2><p>${Math.min(tankRoundIndex + 1, tankRoundNumbers.length)} / ${tankRoundNumbers.length} · Tvertne ${tankRoundNumbers[tankRoundIndex] ?? "pabeigta"}</p><button class="primary" data-round-next>Atvērt nākamo tvertni</button><button class="secondary" data-round-skip>Izlaist tvertni</button><button class="text-button" data-round-stop>Pabeigt apgaitu</button></section>`
+    : `<button class="secondary" data-round-start>Sākt apgaitu · ${groups.active.length}</button>`;
   const labels = { all: "Visas", active: "Aktīvās", ready: "Gatavās", dirty: "Mazgājamās", brite: "Dzidra" };
   const sections = Object.entries(groups).filter(([key]) => tankFilter === "all" || tankFilter === key).map(([key, tanks]) => tanks.length ? `<section class="tank-section ${key}"><h2>${labels[key]} <span>${tanks.length}</span></h2><div class="tank-grid ${tankView === "list" ? "tank-list" : ""}">${tanks.map((tank) => tankCard(tank.number)).join("")}</div></section>` : "").join("");
-  shell(`<main><section class="page-heading"><div><p class="eyebrow">Fermentācijas pārskats · ${formatDate(today())}</p><h1>Kas jādara šodien?</h1></div><button class="primary" data-action="new-batch" aria-label="Sākt jaunu partiju">${icon("Plus")} Jauna partija</button></section><section class="summary"><article><strong>${batches.length}</strong><span>aktīvas partijas</span></article><article><strong>${readyCount}</strong><span>gatavas fermentācijas tvertnes</span></article><article><strong>${groups.dirty.length}</strong><span>mazgājamas fermentācijas tvertnes</span></article></section><button class="dashboard-work secondary" data-show-daily-tasks>${icon("ListTodo")} ${taskCount ? `${taskCount} šodienas un kavētie darbi — atvērt` : "Šodien nav neizpildītu darbu"}</button><div class="tank-toolbar"><div class="tank-filters" role="group" aria-label="Tvertņu filtrs">${Object.entries(labels).map(([key, label]) => `<button class="secondary" data-tank-filter="${key}" aria-pressed="${tankFilter === key}">${label} ${key === "all" ? FERMENTERS.length : groups[key].length}</button>`).join("")}</div><div class="tank-view" role="group" aria-label="Tvertņu attēlojums"><button class="secondary" data-tank-view="cards" aria-pressed="${tankView === "cards"}" aria-label="Kartītes">${icon("LayoutGrid")}</button><button class="secondary" data-tank-view="list" aria-pressed="${tankView === "list"}" aria-label="Saraksts">${icon("List")}</button></div></div>${sections || '<p class="empty-state">Šajā grupā tvertņu nav.</p>'}</main>`, "BrewTracker Pro");
+  shell(`<main>${roundPanel}<section class="page-heading"><div><p class="eyebrow">Fermentācijas pārskats · ${formatDate(today())}</p><h1>Kas jādara šodien?</h1></div><button class="primary" data-action="new-batch" aria-label="Sākt jaunu partiju">${icon("Plus")} Jauna partija</button></section><section class="summary"><article><strong>${batches.length}</strong><span>aktīvas partijas</span></article><article><strong>${readyCount}</strong><span>gatavas fermentācijas tvertnes</span></article><article><strong>${groups.dirty.length}</strong><span>mazgājamas fermentācijas tvertnes</span></article></section><button class="dashboard-work secondary" data-show-daily-tasks>${icon("ListTodo")} ${taskCount ? `${taskCount} šodienas un kavētie darbi — atvērt` : "Šodien nav neizpildītu darbu"}</button><div class="tank-toolbar"><div class="tank-filters" role="group" aria-label="Tvertņu filtrs">${Object.entries(labels).map(([key, label]) => `<button class="secondary" data-tank-filter="${key}" aria-pressed="${tankFilter === key}">${label} ${key === "all" ? FERMENTERS.length : groups[key].length}</button>`).join("")}</div><div class="tank-view" role="group" aria-label="Tvertņu attēlojums"><button class="secondary" data-tank-view="cards" aria-pressed="${tankView === "cards"}" aria-label="Kartītes">${icon("LayoutGrid")}</button><button class="secondary" data-tank-view="list" aria-pressed="${tankView === "list"}" aria-label="Saraksts">${icon("List")}</button></div></div>${sections || '<p class="empty-state">Šajā grupā tvertņu nav.</p>'}</main>`, "BrewTracker Pro");
 }
 
 function tankCard(number) {
@@ -1760,6 +1765,10 @@ function render() {
 }
 
 document.addEventListener("click", async (event) => {
+  if(event.target.closest('[data-round-start]')) { tankRoundNumbers=orderActiveTanks(FERMENTERS.filter(t=>t.type==='fermenter'&&vesselIsOccupied(t.number)),activeBatches(),state.workItems?.length?state.workItems:dailyTaskItems()).map(t=>t.number); tankRoundIndex=0; render(); return; }
+  if(event.target.closest('[data-round-stop]')) { tankRoundNumbers=[]; tankRoundIndex=0; render(); return; }
+  if(event.target.closest('[data-round-skip]')) { tankRoundIndex++; render(); return; }
+  if(event.target.closest('[data-round-next]')) { const n=tankRoundNumbers[tankRoundIndex]; if(n==null){tankRoundNumbers=[];tankRoundIndex=0;render();return;} const b=activeBatches().find(x=>x.fermenterNumber===n); if(b){selectedBatchId=b.id;route='batch';render();} else {tankRoundIndex++;render();} return; }
   const filterButton = event.target.closest("[data-tank-filter]");
   if (filterButton) { tankFilter = filterButton.dataset.tankFilter; render(); app.querySelector(`[data-tank-filter="${tankFilter}"]`)?.focus(); return; }
   const viewButton = event.target.closest("[data-tank-view]");

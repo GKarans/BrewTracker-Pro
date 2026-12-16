@@ -77,7 +77,24 @@ await assert.rejects(save({...existing,existingId:uid()}),/VERSION_CONFLICT/)
 await save(existing)
 assert.deepEqual(await counts(),{m:1,a:3,r:2,w:3})
 assert.deepEqual((await db.query(`select extract(hour from performed_at at time zone 'UTC')::int h from process_actions join work_items on linked_action_id=process_actions.id join measurements m on m.id=linked_measurement_id where m.co2_measurement_method='CBox' order by h`)).rows.map(x=>x.h),[10,11,12])
-await db.query("select public.delete_measurement_with_session($1,$2,1,'test correction')",[token,reading])
+const edit = (version, reason, key = token) => db.query(
+  "select public.edit_measurement_with_session($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+  [key,reading,version,reason,"2026-01-02T08:30:00Z",1016,4.2,17,0,2.1,"CBox","Synthetic correction"]
+)
+await assert.rejects(edit(1,""),/paskaidrojumu/)
+await assert.rejects(edit(1,"test","invalid"),/session/i)
+await db.exec("set role authenticated")
+await edit(1,"synthetic versioned correction")
+await assert.rejects(edit(1,"stale version"),/VERSION_CONFLICT/)
+await db.exec("reset role")
+const edited=(await db.query("select id,gravity,version from measurements where id=$1",[reading])).rows[0]
+assert.deepEqual(edited,{id:reading,gravity:1016,version:2})
+assert.equal((await db.query("select count(*) n from work_items where linked_measurement_id=$1",[reading])).rows[0].n,3)
+const logged=(await db.query("select operator_id,old_data,new_data from audit_log where table_name='measurements' and row_id=$1 and reason=$2",[reading,"synthetic versioned correction"])).rows[0]
+assert.equal(logged.operator_id,actor)
+assert.equal(logged.old_data.gravity,1015)
+assert.equal(logged.new_data.gravity,1016)
+await db.query("select public.delete_measurement_with_session($1,$2,2,'test correction')",[token,reading])
 await assert.rejects(save({...existing,version:3}),/VERSION_CONFLICT/)
 const correction={batchId,version:3,measurement:{...payload.measurement,id:uid(),gravity:1014},actions:[]}
 await save(correction)
