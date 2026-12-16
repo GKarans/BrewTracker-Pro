@@ -6,6 +6,11 @@ const batch = (id, measurements, extra = {}) => ({ id, brewDate: "2026-11-01", f
 const measurement = (day, gravity, extra = {}) => ({ measuredAt: `2026-11-${String(day + 1).padStart(2, "0")}T08:00:00Z`, gravity, ph: 4.4, temperature: 17, pressure: .7, ...extra });
 
 describe("fermentation analysis", () => {
+  it("treats absent collection inputs as no observations, not as invented zero values", () => {
+    expect(averageCurve(undefined, "gravity")).toEqual([]);
+    expect(seriesForBatch({ brewDate: "2026-11-01", measurements: undefined }, "gravity")).toEqual([]);
+    expect(carbonationEstimateHistory(undefined)).toEqual({ sampleCount: 0, meanDifference: null });
+  });
   it("keeps missing metric fields as gaps", () => {
     expect(seriesForBatch(batch("a", [measurement(0, 1050, { pressure: null }), measurement(2, 1030)]), "pressure")).toHaveLength(1);
   });

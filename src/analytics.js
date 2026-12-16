@@ -4,6 +4,7 @@
  * pH, temperature, pressure or gravity points.
  */
 const DAY_MS = 86_400_000;
+const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
 
 export const ANALYSIS_METRICS = {
   gravity: { label: "Blīvums", unit: "", lowerIsBetter: true },
@@ -19,13 +20,13 @@ function dayAt(batch, measuredAt) {
 }
 
 export function usableMeasurements(batch) {
-  return [...(batch.measurements || [])]
+  return [...arrayOrEmpty(batch?.measurements)]
     .filter((m) => m && m.measuredAt && Number.isFinite(Number(m.gravity)))
     .sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt));
 }
 
 export function seriesForBatch(batch, metric) {
-  return [...(batch.measurements || [])]
+  return [...arrayOrEmpty(batch?.measurements)]
     .filter((m) => m && m.measuredAt)
     .sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt))
     .filter((m) => m[metric] !== null && m[metric] !== undefined && Number.isFinite(Number(m[metric])))
@@ -54,7 +55,7 @@ export function standardDeviation(values) {
 }
 
 export function averageCurve(batches, metric) {
-  const series = batches.map((batch) => seriesForBatch(batch, metric)).filter((points) => points.length);
+  const series = arrayOrEmpty(batches).map((batch) => seriesForBatch(batch, metric)).filter((points) => points.length);
   const observedDays = series.flatMap((points) => points.map((point) => point.day));
   const days = observedDays.length
     ? Array.from({ length: Math.max(...observedDays) - Math.min(...observedDays) + 1 }, (_, index) => Math.min(...observedDays) + index)
@@ -68,8 +69,8 @@ export function averageCurve(batches, metric) {
 }
 
 export function comparableBatches(batches, beerTypeId) {
-  return batches
-    .filter((batch) => batch.beerTypeId === beerTypeId && batch.status === "finished" && (batch.measurements || []).length)
+  return arrayOrEmpty(batches)
+    .filter((batch) => batch.beerTypeId === beerTypeId && batch.status === "finished" && arrayOrEmpty(batch.measurements).length)
     .sort((a, b) => new Date(a.finishedAt || a.brewDate) - new Date(b.finishedAt || b.brewDate));
 }
 
@@ -81,7 +82,7 @@ export function processProfileKey(batch) {
 export function sameProfileBatches(batches, reference) {
   if (!reference) return [];
   const key = processProfileKey(reference);
-  return batches.filter((batch) => processProfileKey(batch) === key);
+  return arrayOrEmpty(batches).filter((batch) => processProfileKey(batch) === key);
 }
 
 export function fermentationMetrics(batch, baselineBatches = []) {
@@ -154,8 +155,8 @@ export function estimatedCo2VolumesFromGaugeBar(temperatureC, gaugeBar, altitude
 
 export function carbonationEstimateHistory(batches, { altitudeMeters = 0 } = {}) {
   const differences = [];
-  for (const batch of batches || []) {
-    for (const measurement of batch.measurements || []) {
+  for (const batch of arrayOrEmpty(batches)) {
+    for (const measurement of arrayOrEmpty(batch?.measurements)) {
       const actual = Number(measurement.co2Vol);
       const estimate = estimatedCo2VolumesFromGaugeBar(measurement.temperature, measurement.pressure, altitudeMeters);
       if (!Number.isFinite(actual) || !measurement.co2MeasurementMethod?.trim() || estimate == null) continue;
@@ -296,7 +297,7 @@ export function carbonationReadiness(batch, configuration = {}) {
 // tank pressure, and don't predict gas transfer time from an equilibrium curve.
 export function carbonationAdjustment(batch, { altitudeMeters = 0 } = {}) {
   const numeric = (value) => value != null && String(value).trim() !== "" && Number.isFinite(Number(value));
-  const rows = [...(batch.measurements || [])]
+  const rows = [...arrayOrEmpty(batch?.measurements)]
     .filter((row) => row && Number.isFinite(Date.parse(row.measuredAt)))
     .sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt)
       || (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));

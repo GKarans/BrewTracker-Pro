@@ -13,6 +13,13 @@ describe("manual brewery records", () => {
     expect(measurementWorkFields([{ ...work, status: "todo" }], "batch", measuredAt)).toEqual({});
   });
 
+  it("keeps absent measurement collections empty in sorting and context helpers", () => {
+    expect(sortMeasurements(undefined)).toEqual([]);
+    expect(measurementContext({ measurements: undefined }, "2026-12-10T08:00:00Z"))
+      .toMatchObject({ previous: null, latest: null, elapsedMs: null });
+    expect(nextBatchSequence(undefined, 2026)).toBe(1);
+  });
+
   it("links only accepted measurement work for that batch and Riga date", () => {
     expect(measurementWorkFields([work], "batch", measuredAt)).toEqual({ workItemId: "task", workItemVersion: 3 });
     expect(measurementWorkFields([work], "other", measuredAt)).toEqual({});

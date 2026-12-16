@@ -1,16 +1,10 @@
 import "./styles.css";
 import { enhanceAccessibleUi } from "./ui-foundation.js";
+import { renderIconSvg } from "./ui-icons.js";
 import { normalizeReading, prepareGroup, projectGroup } from "./measurement-group.js";
 import { orderActiveTanks } from "./tank-priority.js";
 import { clearSubmittedDraft } from "./store.js";
 import { archiveRejected, showRejected, mountMeasurementDraft, flushMeasurementDraft } from "./measurement-drafts.js";
-import {
-  ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
-  CheckCheck, ChevronRight, CircleCheck, CircleCheckBig, createElement, Download,
-  FileDown, Files, Gauge, History, KeyRound, LayoutDashboard, LayoutGrid, List,
-  ListTodo, PackageCheck, Plus, Save, Settings, ShieldCheck, Sparkles, Trash2,
-  TriangleAlert, Undo2, Upload, UserPlus, UserRound, X,
-} from "lucide";
 import { ACTION_LABELS, ACTION_TYPES, BATCH_STATUS, FERMENTERS, addDays, buildWorkTimeline, calculateHistoryStats, calculateLossLedger, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateCo2, validateGravity, validatePh, validatePressure, validateTemperature } from "./domain.js";
 import { loadState, saveState } from "./store.js";
 import { isSupabaseConfigured, supabase } from "./supabase.js";
@@ -23,13 +17,6 @@ import { batchYearForDate, formatMeasurementGap, measurementContext, nextBatchSe
 import { anomalySummary, batchStageLabel, workItemState } from "./ui-status.js";
 
 const app = document.querySelector("#app");
-const icons = {
-  ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
-  CheckCheck, ChevronRight, CircleCheck, CircleCheckBig, Download, FileDown, Files,
-  Gauge, History, KeyRound, LayoutDashboard, LayoutGrid, List, ListTodo, PackageCheck,
-  Plus, Save, Settings, ShieldCheck, Sparkles, Trash2, TriangleAlert, Undo2, Upload,
-  UserPlus, UserRound, X,
-};
 let state = await loadState();
 let route = new URLSearchParams(location.search).get("route") === "tasks" ? "tasks" : "dashboard";
 let selectedBatchId = null;
@@ -105,7 +92,7 @@ async function revalidateOpenOperatorSession() {
 }
 
 function icon(name, size = 20) {
-  return createElement(icons[name], { width: size, height: size, "stroke-width": 2.2 }).outerHTML;
+  return renderIconSvg(name, size);
 }
 
 function authPage(message = "", isError = false) {

@@ -1,5 +1,7 @@
 import { parseDecimalInput } from "./numeric-input.js";
 
+const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
+
 export const BATCH_STATUS = Object.freeze({
   ACTIVE: "active",
   DRY_HOP: "dry_hop",
@@ -225,11 +227,12 @@ export function addDays(date, days) {
 }
 
 export function calculateHistoryStats(batches, beerTypeId) {
-  const relevant = batches.filter((batch) => batch.beerTypeId === beerTypeId && batch.status === BATCH_STATUS.FINISHED);
+  const allBatches = arrayOrEmpty(batches);
+  const relevant = allBatches.filter((batch) => batch.beerTypeId === beerTypeId && batch.status === BATCH_STATUS.FINISHED);
   const actionTypes = [ACTION_TYPES.SPUND, ACTION_TYPES.DRY_HOP, ACTION_TYPES.DRY_HOP_2, ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
   return Object.fromEntries(actionTypes.map((type) => {
     const values = relevant.flatMap((batch) => {
-      const action = batch.actions?.find((item) => item.type === type);
+      const action = arrayOrEmpty(batch.actions).find((item) => item.type === type);
       if (!action) return [];
       return [{ days: daysBetween(batch.brewDate, action.performedAt.slice(0, 10)), ...action }];
     });
@@ -253,9 +256,9 @@ export function plannedActionDay(batch, type, stat) {
 }
 
 export function getRecommendedAction(batch) {
-  const latest = batch.measurements?.at(-1);
+  const latest = arrayOrEmpty(batch.measurements).at(-1);
   if (!latest) return { type: "measure", label: "Ievadi pirmo mērījumu", tone: "neutral" };
-  const completed = new Set((batch.actions || []).map((action) => action.type));
+  const completed = new Set(arrayOrEmpty(batch.actions).map((action) => action.type));
   if (!completed.has(ACTION_TYPES.SPUND) && latest.gravity <= batch.spundGravity) {
     return { type: ACTION_TYPES.SPUND, label: "Aizgriez vārstu", tone: "urgent" };
   }
@@ -284,16 +287,16 @@ export function getDailyTasks(batch, date = new Date()) {
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Riga", weekday: "short" }).format(date);
   const weekend = weekday === "Sat" || weekday === "Sun";
   const dateKey = localDateKey(date);
-  const latest = batch.measurements?.at(-1);
+  const latest = arrayOrEmpty(batch.measurements).at(-1);
   const recommendation = getRecommendedAction(batch);
-  const completed = new Set((batch.actions || []).map((action) => action.type));
+  const completed = new Set(arrayOrEmpty(batch.actions).map((action) => action.type));
   const tasks = [];
 
   if (["urgent", "ready"].includes(recommendation.tone)) {
     tasks.push({ type: recommendation.type, label: recommendation.label, tone: recommendation.tone });
   }
 
-  const measuredToday = batch.measurements?.some((measurement) => localDateKey(measurement.measuredAt) === dateKey);
+  const measuredToday = arrayOrEmpty(batch.measurements).some((measurement) => localDateKey(measurement.measuredAt) === dateKey);
   if (!weekend && !measuredToday && !completed.has(ACTION_TYPES.COOL) && recommendation.type !== "package") {
     tasks.push({
       type: "measure",
@@ -306,6 +309,7 @@ export function getDailyTasks(batch, date = new Date()) {
 }
 
 export function buildWorkTimeline(batches, date = new Date()) {
+  batches = arrayOrEmpty(batches);
   const dateKey = localDateKey(date);
   const active = batches.filter((batch) => batch.status !== BATCH_STATUS.FINISHED);
   return active.flatMap((batch) => {
@@ -316,7 +320,7 @@ export function buildWorkTimeline(batches, date = new Date()) {
       source: "current",
     }));
     const dailyTypes = new Set(daily.map((task) => task.type));
-    const completed = new Set((batch.actions || []).map((action) => action.type));
+    const completed = new Set(arrayOrEmpty(batch.actions).map((action) => action.type));
     const stats = calculateHistoryStats(batches, batch.beerTypeId);
     const types = [ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL, ACTION_TYPES.FINISH];
     const predictions = types.flatMap((type) => {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/store.js', () => ({ readMeasurementDraft: vi.fn(), writeMeasurementDraft: vi.fn() }));
-import { writeMeasurementDraft } from '../src/store.js';
-import { clearMeasurementDraft, measurementDraftKey, saveMeasurementDraft } from '../src/measurement-drafts.js';
+import { readMeasurementDraft, writeMeasurementDraft } from '../src/store.js';
+import { archiveRejected, clearMeasurementDraft, measurementDraftKey, saveMeasurementDraft } from '../src/measurement-drafts.js';
 
 describe('measurement draft isolation and persistence ordering', () => {
   beforeEach(() => vi.resetAllMocks());
@@ -27,5 +27,10 @@ describe('measurement draft isolation and persistence ordering', () => {
     await expect(saveMeasurementDraft('retry', {values:{gravity:'1040'}})).rejects.toThrow('quota');
     await saveMeasurementDraft('retry', {values:{gravity:'1014'}});
     expect(writeMeasurementDraft.mock.calls.at(-1)[1].values.gravity).toBe('1014');
+  });
+  it('handles a stale rejected-draft value that is not an array', async () => {
+    readMeasurementDraft.mockResolvedValueOnce(undefined);
+    await expect(archiveRejected({entity:'measurementGroup',draftKey:'legacy',id:'event'},'rejected')).resolves.toBeUndefined();
+    expect(writeMeasurementDraft).toHaveBeenCalledWith('rejected:legacy', [{entity:'measurementGroup',draftKey:'legacy',id:'event',reason:'rejected'}]);
   });
 });

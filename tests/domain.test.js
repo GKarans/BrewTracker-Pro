@@ -35,6 +35,10 @@ describe("procesa ieteikumi", () => {
 });
 
 describe("vēsturiskā prognoze", () => {
+  it("returns empty results when historic batches are absent", () => {
+    expect(calculateHistoryStats(undefined, "a").spund).toBeNull();
+    expect(buildWorkTimeline(undefined, new Date("2026-11-23T12:00:00"))).toEqual([]);
+  });
   it("aprēķina vidējo dienu skaitu", () => {
     const batches = [{ beerTypeId: "a", status: BATCH_STATUS.FINISHED, brewDate: "2026-08-01", actions: [{ type: "cool", performedAt: "2026-08-11T10:00:00" }] }, { beerTypeId: "a", status: BATCH_STATUS.FINISHED, brewDate: "2026-09-01", actions: [{ type: "cool", performedAt: "2026-09-13T10:00:00" }] }];
     expect(calculateHistoryStats(batches, "a").cool.averageDays).toBe(11);

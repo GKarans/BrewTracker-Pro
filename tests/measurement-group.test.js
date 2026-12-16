@@ -25,6 +25,12 @@ it('retains one observation and three separate action times without touching the
   expect(()=>prepareGroup(state,batch,reading,[actions[0],actions[0]])).toThrow();
   expect(()=>prepareGroup(state,batch,reading,[{type:'cool',performedAt:'2024-01-01'}])).toThrow();
 });
+it('does not throw on an absent optional action list and rejects an invalid projection envelope clearly',()=>{
+  const group=prepareGroup(state,batch,reading,undefined);
+  expect(group.payload.actions).toEqual([]);
+  expect(projectGroup(state,group).batches[0].measurements).toHaveLength(1);
+  expect(()=>projectGroup(state,{batchId:'b'})).toThrow('dati nav derīgi');
+});
 it('links a later action without copying a reading',()=>{
   const next=projectGroup(state,prepareGroup(state,batch,reading,[]));
   const live=next.batches[0];

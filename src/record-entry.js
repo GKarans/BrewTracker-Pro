@@ -16,7 +16,8 @@ export function batchYearForDate(value, today) {
 }
 
 export function nextBatchSequence(batches, year) {
-  return Math.max(0, ...batches.filter((batch) => Number(batch.year) === year).map((batch) => Number(batch.sequence))) + 1;
+  const rows = Array.isArray(batches) ? batches : [];
+  return Math.max(0, ...rows.filter((batch) => Number(batch.year) === year).map((batch) => Number(batch.sequence))) + 1;
 }
 
 // Do not require or accept a work item just to log a reading. Only an
@@ -31,12 +32,12 @@ export function measurementWorkFields(items, batchId, measuredAt) {
 }
 
 export function sortMeasurements(measurements) {
-  return [...measurements].sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt)
+  return [...(Array.isArray(measurements) ? measurements : [])].sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt)
     || (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
 }
 
 export function measurementContext(batch, measuredAt) {
-  const sorted = sortMeasurements(batch.measurements);
+  const sorted = sortMeasurements(batch?.measurements);
   const time = Date.parse(measuredAt);
   const previous = sorted.filter((item) => Date.parse(item.measuredAt) < time).at(-1) || null;
   const previousTime = previous ? Date.parse(previous.measuredAt) : NaN;

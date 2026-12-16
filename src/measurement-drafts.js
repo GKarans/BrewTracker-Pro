@@ -2,6 +2,7 @@ import { readMeasurementDraft, writeMeasurementDraft } from './store.js';
 
 const pending = new Map();
 const snapshots = new Map();
+const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
 
 export function measurementDraftKey({ breweryId, dataVersion, operatorId, batchId }) {
   if (!operatorId || !batchId) throw new Error('Melnrakstam nav operatora vai partijas.');
@@ -89,21 +90,24 @@ export function mountMeasurementDraft(form, scope) {
 export async function archiveRejected(event, reason) {
   if (event.entity !== 'measurementGroup') return;
   const key = 'rejected:' + event.draftKey;
-  const entries = await readMeasurementDraft(key) || [];
+  const entries = arrayOrEmpty(await readMeasurementDraft(key));
   if (!entries.some(entry=>entry.id===event.id))
     await writeMeasurementDraft(key,[...entries,{...event,reason}]);
 }
 
 export async function showRejected(form, reopen) {
   const key = 'rejected:' + form.dataset.draftKey;
-  const entries = await readMeasurementDraft(key) || [];
+  const entries = arrayOrEmpty(await readMeasurementDraft(key));
   for (const event of entries) {
+    if (!event || typeof event !== 'object') continue;
     const box=document.createElement('details');
     box.className='full';
     const title=document.createElement('summary');
     title.textContent='Noraidīts ieraksts · '+new Date(event.createdAt).toLocaleString('lv-LV');
     const info=document.createElement('p');
-    const {reading,actions}=event.payload;
+    const payload = event.payload && typeof event.payload === 'object' ? event.payload : {};
+    const reading=payload.reading;
+    const actions=arrayOrEmpty(payload.actions);
     info.textContent=[event.reason, reading && [reading.measuredAt,reading.gravity,'pH '+reading.ph,reading.temperature+' °C',
       (reading.pressure??'—')+' bar',(reading.co2Vol??'—')+' vol',reading.co2MeasurementMethod,reading.note].join(' · '),
       ...actions.map(a=>a.type+' '+new Date(a.performedAt).toLocaleString('lv-LV'))].filter(Boolean).join(' · ');
@@ -120,7 +124,7 @@ export async function showRejected(form, reopen) {
         return;
       }
       form.reset();
-      applyValues(form,event.draft.values);
+      applyValues(form,event.draft?.values);
       form.dispatchEvent(new Event('input',{bubbles:true}));
     };
     const remove=document.createElement('button');
@@ -129,7 +133,7 @@ export async function showRejected(form, reopen) {
     remove.textContent='Dzēst no atkopšanas žurnāla';
     remove.onclick=async()=>{
       if (!confirm('Dzēst tikai šo noraidīto ierakstu no ierīces?')) return;
-      await writeMeasurementDraft(key,(await readMeasurementDraft(key)||[]).filter(e=>e.id!==event.id));
+      await writeMeasurementDraft(key,arrayOrEmpty(await readMeasurementDraft(key)).filter(e=>e?.id!==event.id));
       box.remove();
     };
     box.append(title,info,restore,remove);
@@ -138,6 +142,7 @@ export async function showRejected(form, reopen) {
 }
 
 function applyValues(form,values) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return;
   for (const input of form.elements) {
     if (!input.name || input.disabled) continue;
     if (input.type==='checkbox') input.checked=(values[input.name]||[]).includes(input.value);

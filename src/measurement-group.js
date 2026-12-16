@@ -14,16 +14,18 @@ export function normalizeReading(data) {
 }
 
 export function prepareGroup(state,batch,reading,entries,existing=false) {
+  if (!state || !batch || !reading || typeof reading !== 'object') throw new Error('Mērījuma dati nav pieejami.');
+  entries = Array.isArray(entries) ? entries : [];
   const operatorId = state.activeOperatorId;
   const time = Date.parse(reading.measuredAt);
   if (!operatorId || batch.status==='finished' || !Number.isFinite(time) || time>Date.now() || rigaDateKey(reading.measuredAt)<batch.brewDate)
     throw new Error('Pārbaudi partiju un mērījuma laiku.');
-  if (existing && (!entries.length || !batch.measurements.includes(reading))) throw new Error('Mērījums nav pieejams.');
+  if (existing && (!entries.length || !Array.isArray(batch.measurements) || !batch.measurements.includes(reading))) throw new Error('Mērījums nav pieejams.');
   const actions = [];
   let status = batch.status;
   for (const {type,performedAt} of entries) {
     const at = Date.parse(performedAt);
-    const all = [...batch.actions,...actions];
+    const all = [...(Array.isArray(batch.actions) ? batch.actions : []),...actions];
     if (!Number.isFinite(at) || at<time || at>Date.now()) throw new Error('Darbības laiks jānorāda no mērījuma brīža līdz šim brīdim.');
     if (!['spund','dry_hop','dry_hop_2','cool'].includes(type) || all.some(a=>a.type===type)) throw new Error('Darbība jau saglabāta vai nav pieejama.');
     if (type.startsWith('dry_hop') && !batch.hasDryHop) throw new Error('Šai partijai nav Dry Hop.');
@@ -44,11 +46,17 @@ export function prepareGroup(state,batch,reading,entries,existing=false) {
 
 // Apply to a detached copy so a failed IndexedDB transaction cannot alter the live form.
 export function projectGroup(state,event) {
+  if (!event?.payload || !Array.isArray(state?.batches)) throw new Error('Mērījuma darbību dati nav derīgi.');
   const next=structuredClone(state);
   const batch=next.batches.find(b=>b.id===event.batchId);
-  const {reading,existingId,actions,workItemId}=event.payload;
+  if (!batch) throw new Error('Partija nav pieejama mērījuma saglabāšanai.');
+  batch.measurements=Array.isArray(batch.measurements) ? batch.measurements : [];
+  batch.actions=Array.isArray(batch.actions) ? batch.actions : [];
+  next.workItems=Array.isArray(next.workItems) ? next.workItems : [];
+  const {reading,existingId,workItemId}=event.payload;
+  const actions=Array.isArray(event.payload.actions) ? event.payload.actions : [];
   const proof=reading || batch.measurements.find(m=>m.id===existingId);
-  if (reading) batch.measurements=sortMeasurements([...batch.measurements,{...reading,version:1}]);
+  if (reading) batch.measurements=sortMeasurements([...(Array.isArray(batch.measurements) ? batch.measurements : []),{...reading,version:1}]);
   for (const action of actions) {
     const {gravity,ph,temperature,pressure}=proof;
     if (action.workVersion===0) next.workItems.push({id:action.workId,batchId:batch.id,type:action.type,
@@ -56,7 +64,7 @@ export function projectGroup(state,event) {
     batch.actions.push({...action,gravity,ph,temperature,pressure,operatorId:event.operatorId,version:1});
   }
   if (batch.status!==event.status) { batch.status=event.status; batch.version++; }
-  for(const w of next.workItems) {
+  for(const w of Array.isArray(next.workItems) ? next.workItems : []) {
     const action=actions.find(a=>a.workId===w.id);
     if(action?.accept) Object.assign(w,{acceptedBy:event.operatorId,acceptedAt:new Date().toISOString(),version:w.version+1});
     if(action || w.id===workItemId) Object.assign(w,{status:'completed',linkedMeasurementId:proof.id,

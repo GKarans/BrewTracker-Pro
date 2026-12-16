@@ -1,4 +1,7 @@
 export function orderActiveTanks(tanks, batches, tasks) {
+  tanks = Array.isArray(tanks) ? tanks : [];
+  batches = Array.isArray(batches) ? batches.filter(Boolean) : [];
+  tasks = Array.isArray(tasks) ? tasks.filter(Boolean) : [];
   const active = new Map(batches.filter(b=>!b.fermenterReleasedAt).map(b=>[b.fermenterNumber,b.id]));
   const due = new Map();
   for (const task of tasks) {
