@@ -76,7 +76,7 @@ Gatavs, kad 360 px telefonā, planšetē un darbvirsmā nav lapas horizontālas 
 - Melnraksti pēc partijas un operatora; tie saglabājas pie navigācijas/sesijas pārslēgšanas, bet netiek sajaukti starp operatoriem. Dzēst melnrakstu tikai pēc apstiprinātas saglabāšanas vai lietotāja izvēles.
 - Skaidri statusi: “Saglabāts ierīcē, gaida nosūtīšanu”, “Saglabāts serverī”, “Nosūtīšana neizdevās”. Savienojums pats par sevi nenozīmē sinhronizāciju.
 - Konflikta gadījumā atsvaidzināt servera stāvokli un saglabāt melnrakstu; parādīt atšķirību un atbilstošās izvēles, nepārrakstīt svešas izmaiņas klusām.
-- Mobilā mērījumu vēsture kā kartītes, darbvirsmā tabula. Labot/dzēst caur skaidru izvēlni. Saistītu darbību un kļūdaina mērījuma labojumu atšķirt; dzēšot parādīt, kas paliks vēsturē.
+- Mērījumu vēsture ir kompakta tabula ar vienu rindu katram mērījumam gan telefonā, gan datorā; telefonā to var ritināt horizontāli. Lietotājs vēlāk skaidri izvēlējās iepriekšējo vienas rindas izkārtojumu, tāpēc tas aizstāj sākotnējo kartīšu ideju. Labot/dzēst pogas ir sasniedzamas un vismaz 44 × 44 px. Saistītu darbību un kļūdaina mērījuma labojumu atšķirt; dzēšot parādīt, kas paliks vēsturē.
 
 Gatavs, kad viens mērījums ar DH1 + vārstu + dzesēšanu nerada trīs mērījumus; saglabāšana un atkārtošana ir konsekventa; izlabotie dati pārrēķina analīzi.
 

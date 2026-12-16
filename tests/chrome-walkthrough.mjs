@@ -61,6 +61,7 @@ async function installSyntheticApi(page, apiRequests) {
       { id: 'synthetic-history-b', batch_number: '269802', brew_year: 2026, sequence_number: 2, fermenter_id: 'synthetic-tank-11', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-11-12', finished_at: '2026-11-22T12:00:00Z', fermenter_released_at: '2026-11-22T12:00:00Z', status: 'finished', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 2 },
     ]) });
     if (path === '/rest/v1/measurements') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'synthetic-measurement-active', batch_id: 'synthetic-batch-9', measured_at: '2026-12-15T07:16:00Z', created_at: '2026-12-15T07:18:00Z', gravity: 1014, ph: 4.7, temperature_c: 20.5, pressure_bar: 0.8, operator_id: 'synthetic-operator', version: 1 },
       { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, operator_id: 'synthetic-operator' },
       { id: 'history-a-0-later', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T15:00:00Z', created_at: '2026-11-10T15:02:00Z', gravity: 1048, ph: 5.1, temperature_c: 18, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
       { id: 'history-a-1', batch_id: 'synthetic-history-a', measured_at: '2026-11-13T09:00:00Z', created_at: '2026-11-13T09:02:00Z', gravity: 1020, ph: 4.5, temperature_c: 18, pressure_bar: 0.8, operator_id: 'synthetic-operator' },
@@ -137,6 +138,24 @@ try {
     await page.getByRole('heading', { name: /1 apmeklētas · 1 izlaistas no 2/ }).waitFor();
     await page.locator('[data-round-clear]').click();
     await page.locator('[data-open-batch="synthetic-batch-9"]').click();
+    assert.equal(await page.locator('.measurement-history-table tbody tr').count(), 1, 'measurement history renders one compact row per reading');
+    assert.equal(await page.locator('.measurement-cards').count(), 0, 'history does not duplicate each reading as a second card');
+    assert.equal(await page.locator('#measurement-form [name="co2MeasurementMethod"]').inputValue(), 'Taprite 2701-BCT');
+    const editButton = page.locator('[data-edit-measurement="synthetic-measurement-active"]');
+    await editButton.evaluate((button) => button.scrollIntoView({ block: 'center', inline: 'center' }));
+    assert.equal(await editButton.evaluate((button) => { const nav=document.querySelector('.bottom-nav'); return !nav.getClientRects().length || button.getBoundingClientRect().bottom <= nav.getBoundingClientRect().top; }), true, 'measurement history actions remain above the fixed mobile navigation');
+    await editButton.click();
+    await page.locator('.measurement-edit-dialog [name="gravity"]').fill('');
+    await page.locator('.measurement-edit-dialog [data-close-edit]').click();
+    await page.locator('.measurement-edit-dialog').waitFor({ state: 'detached' });
+    await editButton.evaluate((button) => button.scrollIntoView({ block: 'center', inline: 'center' }));
+    await editButton.click();
+    await page.keyboard.press('Escape');
+    await page.locator('.measurement-edit-dialog').waitFor({ state: 'detached' });
+    await editButton.evaluate((button) => button.scrollIntoView({ block: 'center', inline: 'center' }));
+    await editButton.click();
+    await page.mouse.click(1, 1);
+    await page.locator('.measurement-edit-dialog').waitFor({ state: 'detached' });
     const [batchCsv] = await Promise.all([
       page.waitForEvent('download'),
       page.locator('[data-export-batch-csv="synthetic-batch-9"]').click(),
@@ -153,6 +172,7 @@ try {
     assert.match(await page.locator('body').innerText(), /Darbi/);
     await page.locator('[data-route="analytics"]:visible').first().click();
     assert.match(await page.locator('body').innerText(), /analīze/);
+    assert.match(await page.locator('body').innerText(), /Taprite 2701-BCT/);
     const historicalOptions = page.locator('[data-analysis-batch]');
     assert.equal(await historicalOptions.count(), 2, 'analysis lists only actual completed batches');
     await historicalOptions.nth(0).evaluate((element) => element.click());
@@ -166,6 +186,12 @@ try {
       .map((point) => Number.parseFloat(point.style.left)));
     assert.ok(new Set(sameDayPositions).size > 1, 'same-day readings use distinct Riga-time positions on the shared chart axis');
     const plot = page.locator('.analysis-metric-card .chart-plot').first();
+    const axisAligned = await page.locator('.analysis-metric-card').first().evaluate((card) => {
+      const plot = card.querySelector('.chart-plot').getBoundingClientRect();
+      const axis = card.querySelector('.chart-axis').getBoundingClientRect();
+      return Math.abs(plot.left - axis.left) < 1 && Math.abs(plot.width - axis.width) < 1;
+    });
+    assert.equal(axisAligned, true, 'x-axis tick rail aligns with the plotted SVG data area');
     const plotBox = await plot.boundingBox();
     await page.evaluate(({ x, y }) => {
       const plot = document.querySelector('.analysis-metric-card .chart-plot');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BATCH_STATUS, buildWorkTimeline, calculateHistoryStats, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateGravity, validatePh, validatePressure } from "../src/domain.js";
+import { BATCH_STATUS, buildWorkTimeline, calculateHistoryStats, completedPackagingVolume, detectMeasurementWarnings, formatBatchNumber, getDailyTasks, getFermenter, getRecommendedAction, packagingCyclesComplete, plannedActionDay, remainingInFermenter, requiredPackagingRuns, validateGravity, validatePh, validatePressure, weekendPreparationWarnings } from "../src/domain.js";
 
 describe("partijas numurs", () => {
   it("apvieno divciparu gadu, kārtas numuru un tvertni", () => {
@@ -50,6 +50,16 @@ describe("vēsturiskā prognoze", () => {
     ];
     const timeline = buildWorkTimeline(batches, new Date("2026-11-23T12:00:00"));
     expect(timeline.find((task) => task.type === "prediction_spund")).toMatchObject({ date: "2026-11-25", sampleCount: 1 });
+  });
+  it("ceturtdien un piektdien brīdina par vēstures prognozi sestdienai vai svētdienai", () => {
+    const items = [
+      { type: "prediction_cool", source: "history", predictedDate: "2026-12-19", label: "Iestatīt 0 °C" },
+      { type: "prediction_spund", source: "history", predictedDate: "2026-12-20", label: "Aizgriezt vārstu" },
+      { type: "measure", source: "current", predictedDate: "2026-12-19", label: "Mērījums" },
+    ];
+    expect(weekendPreparationWarnings(items, new Date("2026-12-17T10:00:00Z"))).toHaveLength(2);
+    expect(weekendPreparationWarnings(items, new Date("2026-12-18T10:00:00Z"))).toHaveLength(2);
+    expect(weekendPreparationWarnings(items, new Date("2026-12-21T10:00:00Z"))).toEqual([]);
   });
   it("nepadara kļūdainu vēstures datumu par termiņu un saglabā Dry Hop kontaktlaiku", () => {
     const dryHopped = { hasDryHop: true };

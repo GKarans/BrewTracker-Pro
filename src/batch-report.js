@@ -35,10 +35,9 @@ function insightRows(batch, historical) {
   const stats = fermentationMetrics(batch, historical);
   const latest = stats.latest;
   const rate = stats.gravityRate == null ? "Nav pietiekamu datu" : `${Math.abs(stats.gravityRate).toFixed(1)} blīvuma punkti dienā`;
-  const fg = stats.predictedFgDay == null ? "Nav prognozējams" : `${Math.ceil(stats.predictedFgDay)}. fermentācijas diena`;
   const deviation = stats.deviationPercent == null ? "Nav pietiekama vēsturiskā parauga" : `${stats.deviationPercent >= 0 ? "+" : ""}${stats.deviationPercent.toFixed(0)} % pret vidējo`;
   const firstDifference = stats.firstDifference == null ? "Nav konstatēta" : `${stats.firstDifference}. fermentācijas dienā`;
-  return `<div class="kpis"><article><small>Pašreizējais blīvums</small><strong>${latest ? latest.value.toFixed(0) : "-"}</strong></article><article><small>Norūgšanas ātrums</small><strong>${rate}</strong></article><article><small>Prognozēts FG</small><strong>${fg}</strong></article><article><small>Novirze no vidējā</small><strong>${deviation}</strong></article><article><small>Pirmā būtiskā atšķirība</small><strong>${firstDifference}</strong></article></div>`;
+  return `<div class="kpis"><article><small>Pašreizējais blīvums</small><strong>${latest ? latest.value.toFixed(0) : "-"}</strong></article><article><small>Norūgšanas ātrums</small><strong>${rate}</strong></article><article><small>FG mērķis</small><strong>${number(batch.fgTarget,0)}</strong></article><article><small>Novirze no vidējā</small><strong>${deviation}</strong></article><article><small>Pirmā būtiskā atšķirība</small><strong>${firstDifference}</strong></article></div>`;
 }
 
 function conclusions(batch, historical) {
@@ -48,7 +47,6 @@ function conclusions(batch, historical) {
   else notes.push(`Salīdzinājumā izmantotas ${historical.length} pabeigtas, līdzīga procesa partijas.`);
   if (stats.firstDifference != null) notes.push(`Procesa novirze no vēsturiskā diapazona sākas ${stats.firstDifference}. fermentācijas dienā. Pārbaudi temperatūras, rauga, misas un spiediena pierakstus šajā periodā.`);
   else if (stats.deviationPercent != null) notes.push("Pašlaik nav būtiskas novirzes no vēsturiskā fermentācijas procesa pēc pieejamajiem datiem.");
-  if (stats.predictedFgDay != null) notes.push(`Ja saglabājas pašreizējais temps, FG mērķis varētu tikt sasniegts ap ${Math.ceil(stats.predictedFgDay)}. fermentācijas dienu. Tā ir prognoze, nevis procesa komanda.`);
   notes.push("Lēmumus par recepti, raugu, temperatūru un spundi pieņem operators pēc faktiskajiem mērījumiem un kvalitātes pārbaudes.");
   return `<ul class="conclusions">${notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul>`;
 }

@@ -8,10 +8,6 @@ export function collectDueTasks(batch, dateKey) {
   if (actions.has("cool")) {
     const filtered = runs.find((run) => run.status === "filtered");
     if (filtered) tasks.push("Sapildi alu no Dzidras");
-    else {
-      const packagedVolume = runs.filter((run) => run.status === "packaged").reduce((sum, run) => sum + Number(run.volume_tons), 0);
-      if (packagedVolume < Number(batch.volume_tons)) tasks.push("Filtrē nākamo daļu uz Dzidru");
-    }
     return tasks;
   }
 

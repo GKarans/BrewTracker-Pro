@@ -12,7 +12,7 @@ Sistēmas pamatprincipi:
 2. Trūkstoši vēsturiskie dati paliek tukši. Analītika tos neizdomā un neaizpilda ar nullēm.
 3. Tiek nošķirts **mērījums**, **procesa darbība** un **plānotais darbs**.
 4. Darbību var pieņemt viens operators un pabeigt cits; ir auditējams statuss.
-5. Spiediens un temperatūra dod tikai CO₂ līdzsvara novērtējumu. Izšķīdušā CO₂ patiesais apstiprinājums ir mērījums, piemēram, ar CBox.
+5. Spiediens un temperatūra dod tikai CO₂ līdzsvara novērtējumu. Izšķīdušā CO₂ faktiskais apstiprinājums ir mērījums ar darītavas izmantoto Taprite 2701-BCT.
 6. Lietotne nereglē tvertni un nedrīkst apgalvot, ka tā automātiski nosaka drošu vārsta iestatījumu.
 
 Saskarne ir latviešu valodā. Klienta kods ir Vanilla JavaScript ar Vite, datubāze un autorizētie rakstīšanas RPC ir Supabase/Postgres, izvietošana paredzēta Netlify.
@@ -199,7 +199,7 @@ Parastā mērījuma laukiem ir šāda nozīme:
 | Temperatūra | Jā | Faktiskā alus temperatūra °C |
 | Spiediens | Nē | Tvertnes galvas telpas manometra gauge spiediens bar |
 | CO₂ vol | Nē | Izšķīdušais CO₂ alū, ja faktiski nomērīts |
-| CO₂ metode | Ja CO₂ ir nomērīts | Piem. CBox; nepieciešams kvalitatīvai CO₂ salīdzināšanai |
+| CO₂ metode | Ja CO₂ ir nomērīts | Taprite 2701-BCT; jauna ievade un labojuma forma šo metodi fiksē |
 | Darbības | Nē | Viena vai vairākas darbības pēc mērījuma |
 | Piezīme | Nē | Brīvs paskaidrojums |
 
@@ -264,7 +264,7 @@ Karbonizācijas palīgs izmanto:
 
 - partijas pildīšanas CO₂ mērķi;
 - pēdējā mērījuma temperatūru un manometra spiedienu;
-- ja ir, pēdējo CBox/izšķīdušā CO₂ mērījumu;
+- ja ir, pēdējo Taprite 2701-BCT/izšķīdušā CO₂ mērījumu;
 - automātiski atvasinātu alus un galvas telpas tilpumu no tvertnes un partijas tilpuma;
 - 15 m augstumu virs jūras līmeņa;
 - tvertnes/PRV/spundes 2 bar operacionālo ierobežojumu;
@@ -273,10 +273,10 @@ Karbonizācijas palīgs izmanto:
 Palīgs rāda trīs praktiskus rādītājus:
 
 1. **Manometrs + temperatūra** — teorētisks tīra CO₂ līdzsvara novērtējums vol vienībās.
-2. **Izmērītais CO₂** — faktiskais CBox (vai citas norādītās metodes) rezultāts.
+2. **Izmērītais CO₂** — faktiskais Taprite 2701-BCT rezultāts; vēsturisku ierakstu avota metode netiek pārrakstīta.
 3. **Atšķirība** — cik mērījums atšķiras no līdzsvara novērtējuma.
 
-Pēc vismaz pieciem ierakstiem, kuros ir temperatūra, spiediens, CO₂ vol un metode, lietotne rāda vēsturisko vidējo novirzi. Tā ir kalibrācijas/mācīšanās atsauce, nevis automātiska formulas pārrakstīšana un ne CBox aizvietotājs.
+Pēc vismaz pieciem ierakstiem, kuros ir temperatūra, spiediens, CO₂ vol un metode, lietotne rāda vēsturisko vidējo novirzi. Tā ir kalibrācijas/mācīšanās atsauce, nevis automātiska formulas pārrakstīšana vai faktiskā mērījuma aizvietotājs.
 
 ### 12.2 Būtiska fizika un drošības nozīme
 
@@ -303,7 +303,7 @@ No mērķa CO₂ pie 0,5 °C tas nosaka:
 
 - aukstās, stabilās tvertnes līdzsvara gauge spiediena atsauci;
 - kādam siltās fāzes līdzsvara punktam aptuveni atbilst tā pati kopējā CO₂ masa;
-- ja ir CBox mērījums, kāds CO₂ daudzums slēgtā tvertnē varētu būt pēc atdzesēšanas.
+- ja ir Taprite 2701-BCT mērījums, kāds CO₂ daudzums slēgtā tvertnē varētu būt pēc atdzesēšanas.
 
 Prognoze ir derīga tikai pieņēmumos: slēgta tvertne, tīrs CO₂ galvas telpā, nav ārēja CO₂ pievada, nav vēdināšanas, nav papildu fermentācijas un nav hop-creep dzesēšanas laikā. Ja kāds pieņēmums nav patiess, rezultāts ir tikai aptuvens.
 
@@ -471,7 +471,17 @@ Pēc GitHub `main` izmaiņām jānotiek Netlify deploy. Pirms apgalvot, ka funkc
 ## 16.12.2026 · UI/UX 2.0 Goal turpinājums
 
 - Lokālais statusa žurnāls ir `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md`; jaunākās implementācijas ietver QR saiti ar parasto PIN vārtu plūsmu, līdz divām izvēlamām vēsturiskām līknēm, skāriena datu punkta nolasīšanu, partijas CSV, lokālas lasāmības/neaktivitātes preferences un auditētu CO₂ ierīces kalibrācijas žurnālu.
-- Jaunā migrācija ir `supabase/migrations/202612160020_co2_calibration_log.sql`; secība ir 018 measurement group, 019 measurement edit, 020 CO₂ calibration audit. Tā ir papildinoša, bet RPC tiesības/`audit_log` uzvedība pirms izvietošanas jāpārbauda testa Supabase projektā. Produkcijā migrācija nav palaista.
+- Jaunās migrācijas ir `supabase/migrations/202612160018_measurement_group.sql`, `202612160019_edit_measurement.sql` un `202612160020_co2_calibration_log.sql`; secība ir 018 → 019 → 020. Tās lokāli pārbaudītas PGlite sintētiskā vidē, ne produkcijā. Atsevišķs Supabase testa projekts nav obligāts, bet tas izolē RLS/autentifikācijas un rezerves kopijas atjaunošanas pārbaudes no darba datiem.
 - QR pakotne tiek dinamiski ielādēta, kad atver QR darbību. Nekas neizmaina karbonizācijas vai zudumu fiziku. CSV izlaiž trūkstošus mērījumus kā tukšus.
 - E2E API ir pārtverts un lieto tikai sintētiskus datus. Neuztvert lokālo PGlite migrāciju pārbaudi kā produkcijas RLS, Netlify, PWA, Push vai rezerves atjaunošanas pierādījumu. Šie kontrolpunkti ir uzskaitīti progresa un operatīvās izcilības plānā.
 
+
+## 24. Lietotāja apstiprinātie UI precizējumi (2026-12-16)
+
+- Mērījumu vēsture paliek kompakta tabula ar vienu rindu katram mērījumam arī telefonā (horizontāli ritināma), nevis sākotnēji iecerētās kartītes. Labot/dzēst darbībām ir 44 px pieskāriena laukums un tās netiek aizsegtas ar fiksēto mobilo navigāciju.
+- Mērījuma labošanas dialogu var aizvērt ar X, Atcelt, Escape vai klikšķi uz aizseguma; obligāti lauki ierobežo tikai saglabāšanu.
+- CO₂ jaunu mērījumu metode ir fiksēta Taprite 2701-BCT. Vēsturisku mērījumu iepriekš ierakstīto metodi automātiski nepārraksta.
+- No darba/push ģenerēšanas noņemts automātisks uzdevums filtrēt nākamo daļu uz Dzidru. Operators filtrē/pilda partijas skatā pēc faktiskas vajadzības. Vēstures pamatota Dry Hop/vārsta/dzesēšanas prognoze saglabājas; ceturtdien un piektdien tā izceļ nedēļas nogales darbus.
+- Analīzes X etiķetes tagad ir uz tā paša platuma kā grafika faktiskā datu zona; Y mērogs, trūkstošie punkti un CO₂/spiediena/dzesēšanas aprēķini nav mainīti. Partijas PDF rāda ievadīto FG mērķi, nevis paredzēto sasniegšanas dienu.
+- `npm run test:e2e && npm test && npm run build` iziet: Chrome E2E 390×844 un 1365×900; Vitest 126 testi / 25 faili; sākuma JS 407,01 kB bez 500 kB brīdinājuma. `node scripts/test-measurement-group.mjs` izvada “Atomic group regression passed”.
+- Šī ir lokālā koda pārbaude. Atsevišķa Supabase testa projekta nav; RLS un backup atjaunošanas pierādījumi tādēļ paliek atvērti. Produkcijas migrāciju/deploy, PWA un 07:00 Push šajā darbā nepārbaudīja.

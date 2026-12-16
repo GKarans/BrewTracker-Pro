@@ -2,7 +2,7 @@ import {
   ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
   CheckCheck, ChevronRight, Circle, CircleCheck, CircleCheckBig, CloudCog, CloudOff,
   createElement, Download, FileDown, Files, Gauge, History, Info, KeyRound,
-  LayoutDashboard, LayoutGrid, List, ListTodo, PackageCheck, Plus, Save, Settings,
+  LayoutDashboard, LayoutGrid, List, ListTodo, PackageCheck, Pencil, Plus, Save, Settings,
   ShieldCheck, Sparkles, ToggleRight, Trash2, TriangleAlert, Undo2, Upload, UserPlus,
   UserRound, Waves, X,
 } from "lucide";
@@ -11,7 +11,7 @@ export const ICON_COMPONENTS = {
   ArrowLeft, ArrowRightLeft, Bell, BellRing, CalendarCheck, ChartNoAxesCombined,
   CheckCheck, ChevronRight, Circle, CircleCheck, CircleCheckBig, CloudCog, CloudOff,
   Download, FileDown, Files, Gauge, History, Info, KeyRound, LayoutDashboard,
-  LayoutGrid, List, ListTodo, PackageCheck, Plus, Save, Settings, ShieldCheck,
+  LayoutGrid, List, ListTodo, PackageCheck, Pencil, Plus, Save, Settings, ShieldCheck,
   Sparkles, ToggleRight, Trash2, TriangleAlert, Undo2, Upload, UserPlus, UserRound,
   Waves, X,
 };

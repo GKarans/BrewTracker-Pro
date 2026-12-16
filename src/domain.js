@@ -274,7 +274,6 @@ export function getRecommendedAction(batch) {
   if (completed.has(ACTION_TYPES.COOL) && latest.gravity <= batch.fgTarget) {
     const activeRun = (batch.packagingRuns || []).find((run) => run.status === "filtered");
     if (activeRun) return { type: "package", label: "Sapildi alu no Dzidras", tone: "urgent" };
-    if (!packagingCyclesComplete(batch)) return { type: "filter", label: "Filtrē nākamo daļu uz Dzidru", tone: "ready" };
   }
   return { type: "wait", label: "Turpini fermentāciju un veic mērījumu", tone: "normal" };
 }
@@ -343,6 +342,21 @@ export function buildWorkTimeline(batches, date = new Date()) {
     });
     return [...daily, ...predictions];
   }).sort((a, b) => a.date.localeCompare(b.date) || (a.tone === "urgent" ? -1 : 1));
+}
+
+/** Warn on Thursday and Friday about history-based actions forecast for this weekend. */
+export function weekendPreparationWarnings(workItems, date = new Date()) {
+  const todayKey = localDateKey(date);
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Riga", weekday: "short" }).format(date);
+  if (weekday !== "Thu" && weekday !== "Fri") return [];
+  const daysUntilSaturday = weekday === "Thu" ? 2 : 1;
+  const saturday = addDays(todayKey, daysUntilSaturday);
+  const sunday = addDays(saturday, 1);
+  return arrayOrEmpty(workItems).filter((item) => {
+    const planned = item.predictedDate || item.dueAt || item.date;
+    const day = planned ? localDateKey(new Date(`${String(planned).slice(0, 10)}T12:00:00Z`)) : null;
+    return item.source === "history" && (day === saturday || day === sunday);
+  }).map((item) => ({ ...item, weekendDate: item.predictedDate || item.dueAt || item.date, noticeDay: weekday === "Thu" ? "ceturtdien" : "piektdien" }));
 }
 
 function localDateKey(value) {

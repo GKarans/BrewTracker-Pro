@@ -15,6 +15,9 @@ describe("batch report printing", () => {
     expect(html).toContain(".table thead{display:table-header-group}");
     expect(html).toContain(".table tr{break-inside:avoid;page-break-inside:avoid}");
     expect(html).toContain("Caur centrifūgu izgāja");
+    expect(html).toContain("FG mērķis");
+    expect(html).not.toContain("Prognozēts FG");
+    expect(html).not.toContain("varētu tikt sasniegts");
     expect(html).not.toContain("Kopējā iznākuma starpība");
     vi.unstubAllGlobals();
   });

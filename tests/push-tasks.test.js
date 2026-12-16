@@ -20,9 +20,9 @@ describe("Web Push dienas darbi", () => {
     expect(collectDueTasks(batch(), "2026-11-23")).toContain("Ievadi pirmo mērījumu");
   });
 
-  it("pēc dzesēšanas neprasa mērījumu un prasa filtrēšanu", () => {
+  it("pēc dzesēšanas neizveido automātisku filtrēšanas paziņojumu", () => {
     const tasks = collectDueTasks(batch({ process_actions: [{ action_type: "cool" }] }), "2026-11-23");
-    expect(tasks).toEqual(["Filtrē nākamo daļu uz Dzidru"]);
+    expect(tasks).toEqual([]);
   });
 
   it("pēc filtrēšanas prasa pildīšanu", () => {
