@@ -43,6 +43,13 @@ Padomdevējā atšķirt trīs lietas: faktiski izmērīto izšķīdušo CO₂ ar
 - Partijas PDF ir pārlūka drukas atskaite; drukas logā izvēlēties “Saglabāt kā PDF”. Filtrācijas sadaļā ir CF bruto caurplūde litros; tā nav Dzidrā saņemtais neto apjoms. PDF ģenerēšana pati par sevi nepierāda, ka fails ir saglabāts.
 - Iestatījumos JSON ir atjaunošanai paredzēts eksports, CSV — pārskatīšanai. Pirms faktiskas atjaunošanas vispirms pārbauda failu atsevišķā testa Supabase projektā. Eksporta/rezerves kopijas statuss nav tas pats, kas pierādīta ārēja kopija.
 
+## 6.1. Tvertņu QR, partijas CSV un CO₂ ierīces kalibrācija
+
+- Tvertnes QR kods atver lietotnes saiti uz attiecīgo tvertni. Joprojām jāielogojas un jāievada operatora PIN; QR kods nav piekļuves atslēga. Ja tvertnē ir aktīva partija, saite pēc autorizācijas atver tās skatu.
+- Partijas skatā poga “CSV dati” lejupielādē tikai izvēlētās partijas mērījumus un procesa darbības. CSV atsevišķi uzrāda mērījuma/darbības laiku un ieraksta izveides laiku; tukšs lauks nozīmē, ka avotā vērtības nav.
+- Iestatījumu sadaļā “CO₂ aprīkojums” var reģistrēt ierīces faktisko kalibrēšanu. Tas ir auditēts aprīkojuma ieraksts, un tas pats par sevi nemaina alus CO₂ mērījumus vai aprēķinus. Kalibrācijas žurnālam vajadzīga tiešsaistes sesija un datubāzes migrācija 020.
+- “Lasāmība un sesijas bloķēšana” saglabā kontrasta, teksta izmēra un neaktivitātes bloķēšanas preferences šajā pārlūkā. Bloķēšana ir lokāla; citā ierīcē tā nepārceļas.
+
 ## 7. Izlaišanas robežas
 
 Lokālais testu gājiens nav produkcijas pārbaude. Pirms jaunā klienta izvietošanas pārbaudīt migrāciju secību un palaist trūkstošās migrācijas; šajā izmaiņu kopā tās netika izpildītas produkcijas datubāzē. Pēc Netlify deploy pārbaudīt reālu PIN sesiju, drošu sesijas maiņu, mērījuma saglabāšanu un pārlādes atjaunošanu. PWA instalēšana un 07:00 `Europe/Riga` Web Push jāpārbauda konkrētā ierīcē un tīklā.

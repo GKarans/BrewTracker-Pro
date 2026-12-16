@@ -45,5 +45,6 @@ export function formatChartPointLabel(batchNumber, point, metric, precision = 1)
     : null;
   const formatted = Number.isFinite(value) ? value.toLocaleString("lv-LV", { maximumFractionDigits: precision, minimumFractionDigits: precision }) : "—";
   const unit = metric?.unit ? ` ${metric.unit}` : "";
-  return `Partija #${batchNumber} · ${point?.day}. fermentācijas diena${timestamp ? ` · ${timestamp}` : ""} · ${metric?.label || "Mērījums"}: ${formatted}${unit}`;
+  const method = point?.co2MeasurementMethod ? ` · metode: ${point.co2MeasurementMethod}` : "";
+  return `Partija #${batchNumber} · ${point?.day}. fermentācijas diena${timestamp ? ` · ${timestamp}` : ""} · ${metric?.label || "Mērījums"}: ${formatted}${unit}${method}`;
 }

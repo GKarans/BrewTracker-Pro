@@ -22,6 +22,7 @@ const defaultState = {
   carbonationAdvisories: {},
   backupExports: [],
   backupRestoreDrills: [],
+  carbonationCalibrationLogs: [],
   backupMetadata: null,
   pendingSync: [],
   breweryDataVersion: null,

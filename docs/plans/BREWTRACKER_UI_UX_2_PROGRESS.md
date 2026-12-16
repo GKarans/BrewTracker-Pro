@@ -82,3 +82,15 @@ Pilnā produkcijas sinhronizācija nav pārbaudīta.
 - Reālā operatora PIN, saglabāts mērījums/pārlāde un faktiskā operatora audita rinda jāapstiprina staging/produkcijā bez sintētisku mērījumu ievades lietotāja partijās.
 - PWA, 07:00 `Europe/Riga` Web Push, Netlify grafiks un reāla iPhone/Android instalācija šajā lokālajā testā nav pierādīti.
 - Pilna PDF drukas pārbaude uz konkrētās ierīces un pārlūka paliek ārpus Chrome E2E.
+
+## 16.12.2026 · UI/UX 2.0 Goal turpinājuma papildinājums
+
+- Tvertņu kartītēm pievienota QR saites darbība. QR modulis ielādējas tikai pēc lietotāja pieprasījuma; saite atver tvertnes vai aktīvās partijas skatu pēc parastās autentifikācijas un operatora PIN. URL parametrs pēc veiksmīgas maršrutēšanas tiek notīrīts. QR nesniedz publisku piekļuvi datiem.
+- Analīzē lietotājs var izvēlēties līdz divām reāli pabeigtām tā paša alus partijām kā papildu līknes. Vidējā līkne paliek no pabeigtajām partijām; aktīvā partija un izvēlētās vēsturiskās partijas ir atsevišķas. Nepietiekamu/trūkstošu mērījumu vērtības netiek aizstātas. Diagrammu ar skārienu var vilkt uz tuvāko faktisko datu punktu, lai izlasītu tā kontekstu.
+- Iestatījumos pievienots audita žurnāls CO₂ mērīšanas ierīces kalibrācijai. Migrācija `202612160020_co2_calibration_log.sql` ir papildinoša, pēc 018 un 019; RPC pārbauda operatora sesiju un pieraksta audit_log. Vecie klienti šo RPC neizmanto; migrācija vēl nav palaista produkcijā.
+- Partijas skatā ir vienas partijas CSV eksports ar faktisko mērījuma laiku, procesa darbības laiku, ieraksta izveides laiku un operatoru. Nezināmi lauki paliek tukši.
+- Iestatījumos pieejams paaugstināts kontrasts, lielāks teksts un 5/15/30 min neaktivitātes bloķēšana. Preferences ir tikai lokālajā pārlūkā; bloķēšana vispirms saglabā mērījuma melnrakstu un pēc tam atgriež uz PIN skatu.
+- Paplašinātajā Chrome E2E scenārijā sintētiski pārbaudīts CSV lejupielādes nosaukums, QR attēls/deep link, divas vēsturiskās līknes, skāriena punkta nolasīšana, kalibrācijas RPC/audit-log atjaunošana un iestatījumu saglabāšana 390×844 un 1365×900.
+- `node scripts/test-measurement-group.mjs` lokālā PGlite vidē iziet ar 018–020 un sintētiskiem kontiem. Arī 020 nav izpildīta produkcijā.
+- Produkcijas Supabase migrāciju stāvoklis, Netlify publicēšana, reāla PIN/mērījuma saglabāšana, PWA un 07:00 `Europe/Riga` Push piegāde nav pārbaudīta. OpEx RLS divu darītavu, rezerves kopijas atjaunošanas, 8 t cikla un operatoru pilota pierādījumi paliek ārējie izlaišanas kontrolpunkti.
+- Galīgā lokālā pārbaude: `npm run test:e2e` iziets 390×844 un 1365×900; `npm test` iziets ar 123 testiem 24 failos; `npm run build` iziets ar 408,89 kB sākuma JS chunk un bez `>500 kB` brīdinājuma; `node scripts/test-measurement-group.mjs` izvada “Atomic group regression passed” PGlite migrācijām 018–020.

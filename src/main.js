@@ -19,6 +19,7 @@ import { operatorSessionBadge, operatorSwitchMarkup, operatorUnlockMarkup } from
 import { advanceTankRound, clearTankRound, createTankRound, finishTankRound, readTankRound } from "./tank-round.js";
 import { chartDayTicks, formatChartPointLabel, recordedPhaseMarkers, splitSeriesAtGaps } from "./chart-presentation.js";
 import { filterHistoryBatches } from "./history-filter.js";
+import { selectedHistoryBatches, toggleHistoricalSelection } from "./analysis-selection.js";
 
 const app = document.querySelector("#app");
 let state = await loadState();
@@ -29,7 +30,9 @@ let authMode = "login";
 let brewery = null;
 let operatorUnlocked = false;
 let requestedWorkItemId = new URLSearchParams(location.search).get("work");
+let requestedTankNumber = new URLSearchParams(location.search).get("tank");
 let selectedAnalysisBeerId = null;
+let selectedAnalysisBatchIds = [];
 let historyQuery = "";
 let historyBeerTypeId = "all";
 let historyFrom = "";
@@ -40,9 +43,39 @@ let tankRoundScope = "";
 let tankRound = null;
 let measurementSubmitting = false;
 let lastMeasurementNotice = "";
+let idleLockTimer = null;
 
 const OPERATOR_ID_SESSION_KEY = "brewtracker-operator-id";
 const OPERATOR_TOKEN_SESSION_KEY = "brewtracker-operator-session";
+const UI_PREFERENCES_KEY = "brewtracker-ui-preferences";
+
+function readUiPreferences() {
+  try {
+    const value = JSON.parse(localStorage.getItem(UI_PREFERENCES_KEY) || "{}");
+    return { highContrast: value.highContrast === true, textScale: value.textScale === "large" ? "large" : "normal", idleLockMinutes: [0,5,15,30].includes(Number(value.idleLockMinutes)) ? Number(value.idleLockMinutes) : 0 };
+  } catch { return { highContrast:false, textScale:"normal", idleLockMinutes:0 }; }
+}
+
+function applyUiPreferences() {
+  const prefs = readUiPreferences();
+  document.documentElement.dataset.contrast = prefs.highContrast ? "high" : "normal";
+  document.documentElement.dataset.textScale = prefs.textScale;
+}
+
+function resetIdleLockTimer() {
+  clearTimeout(idleLockTimer);
+  const minutes = readUiPreferences().idleLockMinutes;
+  if (!operatorUnlocked || !minutes) return;
+  idleLockTimer = setTimeout(async () => {
+    const measurementForm = app.querySelector("#measurement-form");
+    if (measurementForm) {
+      try { await flushMeasurementDraft(measurementForm); } catch { /* The draft remains in its per-operator local queue. */ }
+    }
+    try { await revokeCurrentOperatorSession(); } catch { /* Local lock remains fail-closed when offline. */ }
+    clearOperatorSession();
+    operatorUnlockPage("Sesija bloķēta neaktivitātes dēļ. Melnraksts saglabāts; ievadi PIN, lai turpinātu.");
+  }, minutes * 60_000);
+}
 
 function clearOperatorSession() {
   sessionStorage.removeItem(OPERATOR_ID_SESSION_KEY);
@@ -151,6 +184,7 @@ async function loadWorkspace() {
       state = await saveState(state);
       await refreshRemoteState();
       render();
+      openRequestedTank();
       return;
     }
     if (sessionError) {
@@ -213,6 +247,7 @@ async function submitOperatorUnlock(form) {
   await refreshRemoteState();
   render();
   openRequestedWorkItem();
+  openRequestedTank();
 }
 
 function openRequestedWorkItem() {
@@ -221,6 +256,28 @@ function openRequestedWorkItem() {
   requestedWorkItemId=null;
   history.replaceState({},"",location.pathname);
   setTimeout(()=>workItemDialog(id),0);
+}
+
+function openRequestedTank() {
+  if (!requestedTankNumber) return;
+  const number = Number(requestedTankNumber);
+  requestedTankNumber = null;
+  history.replaceState({}, "", location.pathname);
+  if (!FERMENTERS.some((vessel) => vessel.number === number)) return;
+  const batch = activeBatches().find((item) => item.fermenterNumber === number && !item.fermenterReleasedAt);
+  if (batch) {
+    selectedBatchId = batch.id;
+    route = "batch";
+    render();
+    return;
+  }
+  route = "dashboard";
+  render();
+  requestAnimationFrame(() => {
+    const card = app.querySelector(`[data-vessel-card="${number}"]`);
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    card?.focus({ preventScroll: true });
+  });
 }
 
 async function refreshRemoteState() {
@@ -642,6 +699,7 @@ function shell(content, title = "BrewTracker") {
     field.innerHTML = "<label>CO₂ mērījuma metode</label><p class=\"field-hint\">Metodi ieraksti pie jaunākā CO₂ mērījuma, nevis šeit.</p>";
   }
   enhanceAccessibleUi(app);
+  applyUiPreferences();
 }
 
 function dashboard() {
@@ -676,8 +734,8 @@ function tankCard(number) {
     const status = record?.cleanlinessStatus || "legacy_ready";
     const chemicals = (record?.lastCleaningChemicals || []).join(" ");
     return activeRun
-      ? `<article class="tank-card brite occupied" data-open-batch="${activeRun.batch.id}"><div class="tank-number">D</div><div class="tank-main"><div class="card-top"><span class="batch-no">DZIDRA · ${activeRun.volumeTons} t</span><span class="days">Cikls ${activeRun.runNumber}</span></div><h2>${escapeHtml(beer?.name || "Alus")}</h2><p>Izfiltrēts, gaida pildīšanu</p><div class="recommendation urgent">${icon("PackageCheck", 18)} Sapildīt no Dzidras</div></div>${icon("ChevronRight")}</article>`
-      : `<article class="tank-card brite empty ${vesselIsReady(number) ? "clean" : "dirty"}"><div class="tank-number">D</div><div class="tank-main"><h2>Dzidra</h2><span class="vessel-state-badge ${vesselIsReady(number) ? "ready" : "dirty"}">${status === "legacy_ready" ? "Brīva · gatava (pārnests statuss)" : vesselIsReady(number) ? "Brīva · tīra" : "Brīva · netīra"}</span><p>4 t Brite Tank</p>${chemicals ? `<div class="chemical-badges">${chemicals.split(" ").map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}${record?.consecutiveAcidSkips >= 2 ? `<small class="acid-warning">Nākamajā mazgāšanā obligāti A</small>` : ""}</div><button class="vessel-toggle" data-vessel-cleaning="${number}" aria-label="${vesselIsReady(number) ? "Atzīmēt Dzidru kā netīru" : "Reģistrēt Dzidras mazgāšanu"}">${icon(vesselIsReady(number) ? "ToggleRight" : "Waves")}<span>${vesselIsReady(number) ? "Atzīmēt netīru" : "Mazgāt"}</span></button></article>`;
+      ? `<article class="tank-card brite occupied" data-vessel-card="${number}" data-open-batch="${activeRun.batch.id}"><div class="tank-number">D</div><div class="tank-main"><div class="card-top"><span class="batch-no">DZIDRA · ${activeRun.volumeTons} t</span><span class="days">Cikls ${activeRun.runNumber}</span></div><h2>${escapeHtml(beer?.name || "Alus")}</h2><p>Izfiltrēts, gaida pildīšanu</p><div class="recommendation urgent">${icon("PackageCheck", 18)} Sapildīt no Dzidras</div></div><button class="secondary vessel-qr" data-vessel-qr="${number}" aria-label="Tvertnes ${number} QR saite">QR</button>${icon("ChevronRight")}</article>`
+      : `<article class="tank-card brite empty ${vesselIsReady(number) ? "clean" : "dirty"}" data-vessel-card="${number}"><div class="tank-number">D</div><div class="tank-main"><h2>Dzidra</h2><span class="vessel-state-badge ${vesselIsReady(number) ? "ready" : "dirty"}">${status === "legacy_ready" ? "Brīva · gatava (pārnests statuss)" : vesselIsReady(number) ? "Brīva · tīra" : "Brīva · netīra"}</span><p>4 t Brite Tank</p>${chemicals ? `<div class="chemical-badges">${chemicals.split(" ").map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}${record?.consecutiveAcidSkips >= 2 ? `<small class="acid-warning">Nākamajā mazgāšanā obligāti A</small>` : ""}</div><button class="secondary vessel-qr" data-vessel-qr="${number}" aria-label="Tvertnes ${number} QR saite">QR</button><button class="vessel-toggle" data-vessel-cleaning="${number}" aria-label="${vesselIsReady(number) ? "Atzīmēt Dzidru kā netīru" : "Reģistrēt Dzidras mazgāšanu"}">${icon(vesselIsReady(number) ? "ToggleRight" : "Waves")}<span>${vesselIsReady(number) ? "Atzīmēt netīru" : "Mazgāt"}</span></button></article>`;
   }
   const batch = activeBatches().find((item) => item.fermenterNumber === number && !item.fermenterReleasedAt);
   if (!batch) {
@@ -686,7 +744,7 @@ function tankCard(number) {
     const ready = vesselIsReady(number);
     const chemicals = record?.lastCleaningChemicals || [];
     const heading = status === "legacy_ready" ? "Brīva · gatava" : `Brīva · ${ready ? "tīra" : "netīra"}`;
-    return `<article class="tank-card empty ${ready ? "clean" : "dirty"}"><div class="tank-number">${number}</div><div class="tank-main"><h2><span class="vessel-state-badge ${ready ? "ready" : "dirty"}">${heading}</span></h2><p>Kapacitāte ${vessel.capacityTons} t${status === "legacy_ready" ? " · pārnests statuss" : ""}</p>${chemicals.length ? `<div class="chemical-badges">${chemicals.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}${record?.consecutiveAcidSkips >= 2 ? `<small class="acid-warning">Nākamajā mazgāšanā obligāti S A D</small>` : ""}</div>${ready ? `<button data-action="new-batch" data-tank="${number}" title="Jauna partija">${icon("Plus")}</button>` : ""}<button class="vessel-toggle" data-vessel-cleaning="${number}" aria-label="${ready ? `Atzīmēt tvertni ${number} kā netīru` : `Reģistrēt tvertnes ${number} mazgāšanu`}">${icon(ready ? "ToggleRight" : "Waves")}<span>${ready ? "Atzīmēt netīru" : "Mazgāt"}</span></button></article>`;
+    return `<article class="tank-card empty ${ready ? "clean" : "dirty"}" data-vessel-card="${number}"><div class="tank-number">${number}</div><div class="tank-main"><h2><span class="vessel-state-badge ${ready ? "ready" : "dirty"}">${heading}</span></h2><p>Kapacitāte ${vessel.capacityTons} t${status === "legacy_ready" ? " · pārnests statuss" : ""}</p>${chemicals.length ? `<div class="chemical-badges">${chemicals.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}${record?.consecutiveAcidSkips >= 2 ? `<small class="acid-warning">Nākamajā mazgāšanā obligāti S A D</small>` : ""}</div>${ready ? `<button data-action="new-batch" data-tank="${number}" title="Jauna partija">${icon("Plus")}</button>` : ""}<button class="secondary vessel-qr" data-vessel-qr="${number}" aria-label="Tvertnes ${number} QR saite">QR</button><button class="vessel-toggle" data-vessel-cleaning="${number}" aria-label="${ready ? `Atzīmēt tvertni ${number} kā netīru` : `Reģistrēt tvertnes ${number} mazgāšanu`}">${icon(ready ? "ToggleRight" : "Waves")}<span>${ready ? "Atzīmēt netīru" : "Mazgāt"}</span></button></article>`;
   }
   const beer = state.beerTypes.find((item) => item.id === batch.beerTypeId);
   const latest = sortMeasurements(batch.measurements).at(-1);
@@ -694,7 +752,31 @@ function tankCard(number) {
   const remaining = remainingInFermenter(batch);
   const latestTime = latest ? new Date(latest.measuredAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga", hourCycle: "h23", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   const value = (reading, unit = "") => reading == null || reading === "" ? "—" : `${escapeHtml(reading)}${unit}`;
-  return `<article class="tank-card occupied" data-open-batch="${batch.id}"><div class="tank-number">${number}</div><div class="tank-main"><div class="card-top"><span class="batch-no">#${escapeHtml(batch.batchNumber)}</span><span class="days">${Math.max(0, Math.floor((Date.now() - new Date(batch.brewDate)) / 86400000))}. diena</span></div><h2>${escapeHtml(beer?.name || "Nezināms alus")} <small>${remaining} t${remaining !== Number(batch.volumeTons) ? ` palikušas no ${batch.volumeTons} t` : ""}</small></h2><div class="batch-status-line"><span class="batch-stage ${escapeHtml(batch.status)}">${escapeHtml(batchStageLabel(batch))}</span><small>${latest ? `Mērīts ${escapeHtml(latestTime)}` : "Mērījumu vēl nav"}</small></div><div class="tank-readings" aria-label="Pēdējie mērījumi"><span>Blīvums <b>${value(latest?.gravity)}</b></span><span>pH <b>${value(latest?.ph)}</b></span><span>Temperatūra <b>${value(latest?.temperature, " °C")}</b></span><span>Spiediens <b>${value(latest?.pressure, " bar")}</b></span></div><div class="recommendation ${recommendation.tone}">${icon(recommendation.tone === "urgent" ? "TriangleAlert" : "CircleCheck", 18)} ${recommendation.label}</div></div>${icon("ChevronRight")}</article>`;
+  return `<article class="tank-card occupied" data-vessel-card="${number}" data-open-batch="${batch.id}"><div class="tank-number">${number}</div><div class="tank-main"><div class="card-top"><span class="batch-no">#${escapeHtml(batch.batchNumber)}</span><span class="days">${Math.max(0, Math.floor((Date.now() - new Date(batch.brewDate)) / 86400000))}. diena</span></div><h2>${escapeHtml(beer?.name || "Nezināms alus")} <small>${remaining} t${remaining !== Number(batch.volumeTons) ? ` palikušas no ${batch.volumeTons} t` : ""}</small></h2><div class="batch-status-line"><span class="batch-stage ${escapeHtml(batch.status)}">${escapeHtml(batchStageLabel(batch))}</span><small>${latest ? `Mērīts ${escapeHtml(latestTime)}` : "Mērījumu vēl nav"}</small></div><div class="tank-readings" aria-label="Pēdējie mērījumi"><span>Blīvums <b>${value(latest?.gravity)}</b></span><span>pH <b>${value(latest?.ph)}</b></span><span>Temperatūra <b>${value(latest?.temperature, " °C")}</b></span><span>Spiediens <b>${value(latest?.pressure, " bar")}</b></span></div><div class="recommendation ${recommendation.tone}">${icon(recommendation.tone === "urgent" ? "TriangleAlert" : "CircleCheck", 18)} ${recommendation.label}</div></div><button class="secondary vessel-qr" data-vessel-qr="${number}" aria-label="Tvertnes ${number} QR saite">QR</button>${icon("ChevronRight")}</article>`;
+}
+
+async function showVesselQr(number) {
+  const href = new URL(location.pathname, location.origin);
+  href.searchParams.set("tank", String(number));
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-shell vessel-qr-dialog";
+  dialog.innerHTML = `<form method="dialog" class="dialog-card"><button class="dialog-close" aria-label="Aizvērt">${icon("X")}</button><p class="eyebrow">Tvertne ${number}</p><h2>QR saite uz tvertnes skatu</h2><p>Pēc QR atvēršanas aplikācija prasīs ierasto pieslēgšanos un operatora PIN.</p><div class="qr-code" aria-live="polite">Veido QR kodu…</div><label class="field"><span>Saite</span><input readonly value="${escapeHtml(href.href)}"></label><button type="button" class="secondary" data-copy-vessel-link>Kopēt saiti</button></form>`;
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("click", async (event) => {
+    if (event.target === dialog) dialog.close();
+    if (!event.target.closest("[data-copy-vessel-link]")) return;
+    try { await navigator.clipboard.writeText(href.href); event.target.textContent = "Saite nokopēta"; }
+    catch { dialog.querySelector(".qr-code").insertAdjacentHTML("beforeend", "<p role=\"status\">Kopēšana nav pieejama; saiti vari iezīmēt laukā.</p>"); }
+  });
+  dialog.showModal();
+  try {
+    const QRCode = await import("qrcode");
+    const dataUrl = await QRCode.toDataURL(href.href, { width: 240, margin: 2, errorCorrectionLevel: "M" });
+    if (dialog.isConnected) dialog.querySelector(".qr-code").innerHTML = `<img src="${dataUrl}" alt="QR kods tvertnes ${number} saitei" width="240" height="240">`;
+  } catch (error) {
+    if (dialog.isConnected) dialog.querySelector(".qr-code").textContent = `QR kodu neizdevās izveidot: ${friendlySyncError(error)}`;
+  }
 }
 
 function newBatchForm(tank = "") {
@@ -786,7 +868,7 @@ function batchDetail() {
   const beer = { ...rawBeer, name: escapeHtml(rawBeer?.name || "Nezināms alus") };
   const recommendation = getRecommendedAction(batch);
   const stats = calculateHistoryStats(state.batches, batch.beerTypeId);
-  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required><small>Rīgas laiks. Katrai darbībai vari norādīt savu laiku.</small></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><fieldset class="field full action-checks"><legend>Veiktās darbības <small>(neobligāti)</small></legend><small>Atzīmē visas darbības, kas veiktas pēc šī mērījuma.</small><label><input type="checkbox" name="actionTypes" value="spund"> Aizgriezts vārsts</label>${batch.hasDryHop ? `<label><input type="checkbox" name="actionTypes" value="dry_hop"> Pievienots Dry Hop 1</label>` : ""}${batch.dryHop2Gravity != null ? `<label><input type="checkbox" name="actionTypes" value="dry_hop_2"> Pievienots Dry Hop 2</label>` : ""}<label><input type="checkbox" name="actionTypes" value="cool"> Iestatīta dzesēšana uz 0 °C</label></fieldset><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
+  shell(`<main class="narrow"><button class="text-button" data-route="dashboard">${icon("ArrowLeft")} Visas tvertnes</button><section class="batch-hero"><div><span class="batch-no">#${escapeHtml(batch.batchNumber)} · Tvertne ${escapeHtml(batch.fermenterNumber)}</span><h1>${escapeHtml(beer.name)} <small>${remainingInFermenter(batch)} t tvertnē no ${batch.volumeTons} t</small></h1><p>Sākts ${formatDate(batch.brewDate)}</p></div><div class="hero-actions"><span class="status">${batch.status === BATCH_STATUS.FINISHED ? "Pabeigts" : "Aktīvs"}</span><button class="secondary" data-export-batch-pdf="${batch.id}">${icon("FileDown", 17)} PDF atskaite</button><button class="secondary" data-export-batch-csv="${batch.id}">${icon("Files", 17)} CSV dati</button><button class="danger-button" data-delete-batch="${batch.id}">${icon("Trash2", 17)} Dzēst partiju</button></div></section><section class="action-banner ${recommendation.tone}"><div>${icon("Sparkles", 24)}<span><small>Ieteicamā darbība</small><strong>${recommendation.label}</strong></span></div></section>${predictionPanel(batch, stats)}<section class="detail-grid"><article class="panel"><div class="panel-title"><h2>Jauns mērījums</h2><span>Var saglabāt bez interneta</span></div><form id="measurement-form" class="measurement-form"><div class="field full"><label>Mērījuma datums un laiks</label><input name="measuredAt" type="datetime-local" value="${localDateTimeValue()}" required><small>Rīgas laiks. Katrai darbībai vari norādīt savu laiku.</small></div><div class="field"><label>Blīvums</label><input name="gravity" inputmode="numeric" placeholder="1054" required></div><div class="field"><label>pH</label><input name="ph" type="number" min="0" step="0.01" placeholder="4.20" required></div><div class="field"><label>Temperatūra °C</label><input name="temperature" type="number" min="-5" max="50" step="0.1" placeholder="19.5" required></div><div class="field"><label>Spiediens bar</label><input name="pressure" type="number" min="0" max="2" step="0.01" placeholder="0.80"></div><div class="field"><label>CO₂, vol <small>(neobligāts)</small></label><input name="co2Vol" type="number" min="0" max="5" step="0.1" placeholder="—"></div><div class="field"><label>CO₂ metode/ierīce <small>(ja mērīts)</small></label><input name="co2MeasurementMethod" placeholder="Piem., CBox"></div><fieldset class="field full action-checks"><legend>Veiktās darbības <small>(neobligāti)</small></legend><small>Atzīmē visas darbības, kas veiktas pēc šī mērījuma.</small><label><input type="checkbox" name="actionTypes" value="spund"> Aizgriezts vārsts</label>${batch.hasDryHop ? `<label><input type="checkbox" name="actionTypes" value="dry_hop"> Pievienots Dry Hop 1</label>` : ""}${batch.dryHop2Gravity != null ? `<label><input type="checkbox" name="actionTypes" value="dry_hop_2"> Pievienots Dry Hop 2</label>` : ""}<label><input type="checkbox" name="actionTypes" value="cool"> Iestatīta dzesēšana uz 0 °C</label></fieldset><div class="field full"><label>Piezīme</label><input name="note" placeholder="Neobligāta piezīme"></div><div class="form-error full" id="measurement-error"></div><button class="primary full">${icon("Save")} Saglabāt mērījumu</button></form></article><article class="panel"><div class="panel-title"><h2>Fermentācijas darbības</h2></div><div class="action-list">${[ACTION_TYPES.SPUND, ...(batch.hasDryHop ? [ACTION_TYPES.DRY_HOP] : []), ...(batch.dryHop2Gravity != null ? [ACTION_TYPES.DRY_HOP_2] : []), ACTION_TYPES.COOL].map((type) => actionButton(batch, type)).join("")}</div></article></section>${packagingPanel(batch)}${lossLedgerPanel(batch)}<section class="panel"><div class="panel-title"><h2>Mērījumu vēsture</h2><span>${batch.measurements.length} ieraksti</span></div>${measurementTable(batch)}</section></main>`, beer.name);
   const batchHero = app.querySelector(".batch-hero > div");
   if (batchHero) {
     const started = batchHero.querySelector("p");
@@ -882,6 +964,29 @@ function batchDetail() {
     fields.measuredAt.addEventListener("input", refreshContext);
     refreshContext();
   }
+}
+
+function exportBatchCsv(batchId) {
+  const batch = state.batches.find((item) => item.id === batchId);
+  if (!batch) return;
+  const beer = state.beerTypes.find((item) => item.id === batch.beerTypeId);
+  const rows = [
+    ...(Array.isArray(batch.measurements) ? batch.measurements : []).map((item) => ({
+      ieraksta_tips: "mērījums", veikšanas_laiks: item.measuredAt || "", ieraksta_laiks: item.createdAt || "",
+      darbība: item.actionType ? ACTION_LABELS[item.actionType] || item.actionType : "",
+      blīvums: item.gravity ?? "", pH: item.ph ?? "", temperatūra_C: item.temperature ?? "", spiediens_bar: item.pressure ?? "",
+      CO2_vol_izmērīts: item.co2Vol ?? "", CO2_metode: item.co2MeasurementMethod ?? "", piezīme: item.note ?? "",
+      operators: state.operators.find((operator) => operator.id === item.operatorId)?.name || "",
+    })),
+    ...(Array.isArray(batch.actions) ? batch.actions : []).map((item) => ({
+      ieraksta_tips: "procesa darbība", veikšanas_laiks: item.performedAt || "", ieraksta_laiks: item.createdAt || "",
+      darbība: ACTION_LABELS[item.type] || item.type || "", blīvums: item.gravity ?? "", pH: item.ph ?? "",
+      temperatūra_C: item.temperature ?? "", spiediens_bar: item.pressure ?? "", piezīme: item.note ?? "",
+      operators: state.operators.find((operator) => operator.id === item.operatorId)?.name || "",
+    })),
+  ].sort((a, b) => String(a.veikšanas_laiks).localeCompare(String(b.veikšanas_laiks)));
+  downloadText(`brewtracker-${batch.batchNumber}-vesture.csv`, toCsv(rows), "text/csv");
+  alert(`Sagatavots ${escapeHtml(beer?.name || "alus")} partijas #${escapeHtml(batch.batchNumber)} mērījumu un procesa darbību CSV.`);
 }
 
 function deleteBatchDialog(batchId) {
@@ -1415,25 +1520,28 @@ function chartSvg(seriesList, average, metric) {
   const band = average.filter((point) => point.count >= 5 && point.lower != null);
   const min = Math.min(...all.map((point) => point.value), ...band.map((point) => point.lower));
   const max = Math.max(...all.map((point) => point.value), ...band.map((point) => point.upper));
-  const phases = recordedPhaseMarkers(seriesList.at(-1)?.batch || null);
+  const phases = recordedPhaseMarkers(seriesList.find((series) => series.isCurrent)?.batch || seriesList.at(-1)?.batch || null);
   const maxDay = Math.max(1, ...all.map((point) => point.day), ...phases.map((point) => point.day));
   const y = (value) => 100 - ((value - min) / Math.max(0.0001, max - min)) * 88 - 6;
   const line = (points) => points.map((point, index) => `${index ? "L" : "M"}${(point.day / maxDay) * 100} ${y(point.value)}`).join(" ");
   const bandPath = band.length > 1 ? `${line(band.map((point) => ({ ...point, value: point.upper })))} ${[...band].reverse().map((point) => `L${(point.day / maxDay) * 100} ${y(point.lower)}`).join(" ")} Z` : "";
   const precision = metric === "gravity" ? 0 : 2;
-  const observedPoints = seriesList.map((series, index) => series.points.map((point) => {
-    const label = formatChartPointLabel(series.batchNumber, point, ANALYSIS_METRICS[metric], precision);
-    return `<button type="button" class="chart-point ${index === seriesList.length - 1 ? "current" : ""}" style="left:${(point.day / maxDay) * 100}%;top:${y(point.value)}%" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
+  const observedPoints = seriesList.map((series) => series.points.map((point) => {
+    const baseline = average.find((item) => item.day === point.day)?.value;
+    const delta = baseline == null ? null : point.value - baseline;
+    const comparison = delta == null ? "" : ` · vidējais ${baseline.toFixed(precision)} · starpība ${delta > 0 ? "+" : ""}${delta.toFixed(precision)}`;
+    const label = `${formatChartPointLabel(series.batchNumber, point, ANALYSIS_METRICS[metric], precision)}${comparison}`;
+    return `<button type="button" class="chart-point ${series.isCurrent ? "current" : "historical-overlay"}" style="left:${(point.day / maxDay) * 100}%;top:${y(point.value)}%" data-chart-day="${point.day}" data-chart-point="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>`;
   }).join("")).join("");
   const phasesMarkup = phases.map((phase) => `<span class="chart-phase-marker" style="left:${(phase.day / maxDay) * 100}%" title="${escapeHtml(`${phase.label} · ${phase.day}. fermentācijas dienā`)}"></span>`).join("");
   const ticks = chartDayTicks(maxDay).map((day) => `<span>${day}</span>`).join("");
   const phaseSummary = phases.length ? `<p class="chart-phase-summary">Procesa atzīmes: ${phases.map((phase) => `<span>${escapeHtml(phase.label)} · ${phase.day}. d.</span>`).join("")}</p>` : "";
-  return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-y-axis" aria-hidden="true"><span>${max.toFixed(metric === "gravity" ? 0 : 1)}</span><span>${min.toFixed(metric === "gravity" ? 0 : 1)}</span></div><div class="chart-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series, index) => splitSeriesAtGaps(series.points).map((segment) => `<path class="batch-line ${index === seriesList.length - 1 ? "current" : ""}" d="${line(segment)}"/>`).join("")).join("")}${splitSeriesAtGaps(average).filter((segment) => segment.length > 1).map((segment) => `<path class="average-line" d="${line(segment)}"/>`).join("")}</svg>${phasesMarkup}${observedPoints}</div><div class="chart-axis" aria-label="Fermentācijas dienas">${ticks}</div></div><p class="chart-axis-title">Fermentācijas diena</p>${phaseSummary}<p class="chart-readout" aria-live="polite">Pieskaries punktam vai fokusē to, lai redzētu partiju, datumu un mērījumu.</p>`;
+  return `<div class="analysis-chart" role="group" aria-label="${escapeHtml(ANALYSIS_METRICS[metric].label)} pēc fermentācijas dienas"><div class="chart-y-axis" aria-hidden="true"><span>${max.toFixed(metric === "gravity" ? 0 : 1)}</span><span>${min.toFixed(metric === "gravity" ? 0 : 1)}</span></div><div class="chart-plot" data-chart-max-day="${maxDay}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${bandPath ? `<path class="control-band" d="${bandPath}"/>` : ""}${seriesList.map((series) => splitSeriesAtGaps(series.points).map((segment) => `<path class="batch-line ${series.isCurrent ? "current" : "historical-overlay"}" d="${line(segment)}"/>`).join("")).join("")}${splitSeriesAtGaps(average).filter((segment) => segment.length > 1).map((segment) => `<path class="average-line" d="${line(segment)}"/>`).join("")}</svg>${phasesMarkup}${observedPoints}</div><div class="chart-axis" aria-label="Fermentācijas dienas">${ticks}</div></div><p class="chart-axis-title">Fermentācijas diena</p>${phaseSummary}<p class="chart-readout" aria-live="polite">Pieskaries punktam vai fokusē to, lai redzētu partiju, datumu un mērījumu.</p>`;
 }
 
 function metricCard(metric, visibleBatches, allBatches) {
   const latest = visibleBatches.at(-1);
-  const lines = visibleBatches.map((batch) => ({ batchNumber: batch.batchNumber, points: seriesForBatch(batch, metric) }));
+  const lines = visibleBatches.map((batch) => ({ batchId:batch.id, batchNumber: batch.batchNumber, batch, isCurrent:batch.status !== BATCH_STATUS.FINISHED, points: seriesForBatch(batch, metric) }));
   const average = averageCurve(allBatches, metric);
   const sampleCount = allBatches.filter((batch) => seriesForBatch(batch, metric).length > 0).length;
   const enoughBand = average.some((point) => point.count >= 5 && point.sd != null);
@@ -1441,7 +1549,7 @@ function metricCard(metric, visibleBatches, allBatches) {
   const physicalNote = ["temperature", "pressure"].includes(metric) ? " Temperatūra un spiediens ir faktiskie fizikālie mērījumi, nevis vadības komandas." : "";
   const precision = metric === "gravity" ? 0 : 1;
   const summary = current ? `Jaunākā vērtība: ${current.value.toFixed(precision)} ${ANALYSIS_METRICS[metric].unit}, ${current.day}. fermentācijas dienā; ${seriesForBatch(latest, metric).length} datu punkti.` : "Jaunākajā partijā šim rādītājam datu nav.";
-  return `<article class="analysis-metric-card"><div class="panel-title"><h3>${escapeHtml(ANALYSIS_METRICS[metric].label)} ${ANALYSIS_METRICS[metric].unit}</h3><span>${enoughBand ? "Normālais diapazons: ±1 SD" : `Diapazonam vajag vēl ${Math.max(0, 5 - sampleCount)} partijas ar šo mērījumu`}</span></div>${chartSvg(lines.map((item) => ({ ...item, batch: visibleBatches.find((batch) => batch.batchNumber === item.batchNumber) })), average, metric)}<p class="chart-summary">${summary}</p><p class="chart-note">Punkti ir īsti mērījumi. Atstarpes starp dienām paliek redzamas; tukši vēsturiskie lauki netiek aizvietoti.${physicalNote}</p>${latest ? `<small>Jaunākā: #${escapeHtml(latest.batchNumber)}</small>` : ""}</article>`;
+  return `<article class="analysis-metric-card"><div class="panel-title"><h3>${escapeHtml(ANALYSIS_METRICS[metric].label)} ${ANALYSIS_METRICS[metric].unit}</h3><span>${enoughBand ? "Vēsturiskā izkliede: ±1 SD" : `Diapazonam vajag vēl ${Math.max(0, 5 - sampleCount)} partijas ar šo mērījumu`}</span></div>${chartSvg(lines, average, metric)}<p class="chart-summary">${summary}</p><p class="chart-note">Punkti ir īsti mērījumi. Atstarpes starp dienām paliek redzamas; tukši vēsturiskie lauki netiek aizvietoti.${physicalNote}</p>${latest ? `<small>Jaunākā: #${escapeHtml(latest.batchNumber)}</small>` : ""}</article>`;
 }
 
 function analysisSummary(batch, baseline) {
@@ -1563,8 +1671,12 @@ function analyticsPage() {
   // often has missing or revised target values, while its actual readings are
   // still valuable for comparing fermentation behaviour.
   const all = baseCompleted;
-  const visible = selected.active ? [selected.active] : all.slice(-5);
-  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās 5 pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${carbonationAdvisor(latest)}${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni. Tukši vēsturiskie lauki netiek izgudroti. Kontroles diapazons parādās no 5 partiju parauga; mazākam paraugam rādām vidējo bez “normas” apgalvojuma.</p></section></main>`, "Alus analīze");
+  const eligibleIds = all.map((batch) => batch.id);
+  selectedAnalysisBatchIds = selectedAnalysisBatchIds.filter((id) => eligibleIds.includes(id)).slice(0, 2);
+  const selectedHistory = selectedHistoryBatches(all, selectedAnalysisBatchIds);
+  const visible = selected.active ? [selected.active, ...selectedHistory] : selectedHistory;
+  const historyControls = all.length ? `<fieldset class="analysis-history-select"><legend>Vēsturisko partiju līknes · līdz 2</legend>${all.slice(-12).reverse().map((batch) => `<label><input type="checkbox" data-analysis-batch="${escapeHtml(batch.id)}" ${selectedAnalysisBatchIds.includes(batch.id) ? "checked" : ""} ${!selectedAnalysisBatchIds.includes(batch.id) && selectedAnalysisBatchIds.length >= 2 ? "disabled" : ""}><span>#${escapeHtml(batch.batchNumber)} · ${batch.brewDate ? formatDate(batch.brewDate) : "datums nav reģistrēts"}</span></label>`).join("")}<small>Ja nekas nav izvēlēts, rāda pēdējās 5 pabeigtās partijas. Vidējā baltā līkne vienmēr izmanto visas pabeigtās partijas un neiekļauj aktīvo.</small></fieldset>` : "";
+  shell(`<main><section class="page-heading"><div><p class="eyebrow">Vēsturisko datu salīdzinājums</p><h1>${escapeHtml(selected.beer.name)} analīze</h1><p>${selected.active ? `Dzeltenā līkne ir aktīvā partija #${escapeHtml(selected.active.batchNumber)}; baltā līkne ir vidējais no ${all.length} pabeigtām šī alus partijām.` : "Pēdējās izvēlētās pabeigtās partijas salīdzinātas."}</p></div><select class="analysis-select" data-analysis-beer>${eligible.map((entry) => `<option value="${escapeHtml(entry.beer.id)}" ${entry.beer.id === selected.beer.id ? "selected" : ""}>${escapeHtml(entry.beer.name)} · ${entry.completed.length} pabeigtas</option>`).join("")}</select></section>${historyControls}${carbonationAdvisor(latest)}${analysisSummary(latest, all)}<section class="analysis-metric-grid">${Object.keys(ANALYSIS_METRICS).map((metric) => metricCard(metric, visible, all)).join("")}</section><section class="panel analysis-method"><h2>Kā lasīt analīzi</h2><p>Aktīvās partijas dzeltenā līkne salīdzināma ar vēsturisko vidējo balto līkni; izvēlētās vēsturiskās partijas redzamas zaļā tonī. Tukši vēsturiskie lauki netiek izgudroti. Izkliedes josla parādās tikai ar pietiekamu paraugu.</p></section></main>`, "Alus analīze");
 }
 
 function historyPage() {
@@ -1692,8 +1804,12 @@ function backupPreviewDialog(archive, validation) {
 function settingsPage() {
   const latestBackup=(state.backupExports || [])[0];
   const latestDrill=(state.backupRestoreDrills || [])[0];
+  const calibrationLogs=(Array.isArray(state.carbonationCalibrationLogs)?state.carbonationCalibrationLogs:[]).slice(0,20);
+  const uiPrefs=readUiPreferences();
   const backupStatus=latestBackup ? `Pēdējais eksports: ${new Date(latestBackup.exportedAt).toLocaleString("lv-LV")} · SHA-256 ${escapeHtml(latestBackup.checksum.slice(0,12))}…` : "Vēl nav reģistrēta lejupielādēta rezerves kopija.";
-  shell(`<main class="narrow"><section class="page-heading"><div><p class="eyebrow">Konfigurācija</p><h1>Iestatījumi</h1></div></section><section class="panel"><div class="panel-title"><h2>Operatori</h2><span>Katram operatoram ir savs PIN</span></div><div class="operator-list">${state.operators.map((operator) => `<div class="operator-row"><span class="avatar">${escapeHtml(operator.name.slice(0, 1).toUpperCase())}</span><strong>${escapeHtml(operator.name)}</strong>${operator.id === state.activeOperatorId ? `<span class="current-label">Aktīvs</span>` : ""}</div>`).join("")}<form id="operator-form" class="inline-form"><input name="name" placeholder="Jauna operatora vārds" required><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="PIN (4–8 cipari)" required><button class="secondary">${icon("UserPlus")} Pievienot</button></form></div></section><section class="panel pin-panel"><div class="panel-title"><div><h2>Mainīt savu PIN</h2><p>Aktīvais operators: ${escapeHtml(currentOperator()?.name || "—")}</p></div><span>PIN netiek glabāts atklātā tekstā</span></div><form id="change-pin-form" class="pin-form"><div class="field"><label>Pašreizējais PIN</label><input name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="field"><label>Jaunais PIN</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="field"><label>Atkārto jauno PIN</label><input name="newPinConfirm" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="auth-message full" id="pin-message"></div><button class="secondary full">${icon("KeyRound")} Nomainīt PIN</button></form></section><section class="panel notification-panel"><div><h2>${icon("BellRing")} Darbu paziņojumi</h2><p>Atverot aplikāciju un ieejot operatora profilā, parādīsies šodienas obligātie mērījumi un procesa darbības.</p></div><button class="secondary" data-enable-notifications>${"Notification" in window && Notification.permission === "granted" ? `${icon("CircleCheck")} Sistēmas paziņojumi ieslēgti` : `${icon("Bell")} Ieslēgt sistēmas paziņojumus`}</button></section><section class="panel backup-panel"><div class="panel-title"><div><p class="eyebrow">Pirmdienas drošības kopija</p><h2>Vēstures eksports un pārbaude</h2></div><span>${latestBackup ? "Pārbaudīts" : "Nepieciešams"}</span></div><p>JSON ir pilna atjaunošanai paredzēta kopija. CSV faili ir pārskatīšanai. PIN, operatoru sesijas un Push abonementi netiek eksportēti.</p><p class="backup-status">${backupStatus}</p><div class="backup-actions"><button class="primary" data-export-backup="json">${icon("Download",17)} Lejupielādēt pilnu JSON</button><button class="secondary" data-export-backup="csv">${icon("Files",17)} Lejupielādēt CSV failus</button><button class="secondary" data-restore-backup>${icon("ShieldCheck",17)} Pārbaudīt rezerves kopiju</button></div><small>Atjaunošana šajā produkcijas vidē ir tikai drošības pārbaude. Faktisku atjaunošanu vispirms veic atsevišķā testa Supabase projektā.</small>${latestDrill?`<p class="backup-status">Pēdējā pārbaude: ${new Date(latestDrill.createdAt).toLocaleString("lv-LV")} · ${latestDrill.status === "validated" ? "derīga" : "bloķēta"}</p>`:""}</section><section class="panel history-import-panel"><div class="panel-title"><div><p class="eyebrow">BeerSmith vēsture</p><h2>Importēt vēsturiskas partijas</h2></div><span>JSON / XML</span></div><p>Vari augšupielādēt sagatavotu JSON vai BeerSmith XML/.bsmx eksporta failu. Imports saglabā tikai avotā atrastos mērījumus; tukši lauki netiek izdomāti. Partijas ar jau esošu partijas numuru tiek automātiski ignorētas. Importētās partijas ir pabeigta vēsture — tās neaizņem tvertnes un neveido šodienas darbus.</p><input id="history-import-file" type="file" accept="application/json,text/xml,application/xml,.json,.xml,.bsmx" hidden><button class="secondary" data-import-history>${icon("Upload",17)} Atlasīt BeerSmith importa failu</button></section><section class="panel notice"><h2>${icon(isSupabaseConfigured ? "CloudCog" : "CloudOff")} ${isSupabaseConfigured ? "Supabase sinhronizācija aktīva" : "Lokālais režīms"}</h2><p>${isSupabaseConfigured ? "Tiešsaistē izmaiņas tiek nosūtītas uz kopīgo datubāzi. Bezsaistē tās paliek šajā ierīcē un tiks nosūtītas pēc interneta atjaunošanās." : "Dati droši glabājas šajā ierīcē un tiks nosūtīti pēc interneta atjaunošanās."}</p><strong>${state.pendingSync.length} ieraksti gaida sinhronizāciju</strong></section><section class="panel reset-panel"><div><p class="eyebrow danger-text">Bīstamā zona</p><h2>Dzēst visus alus datus</h2><p>Neatgriezeniski dzēsīs visas partijas, mērījumus, darbības, filtrēšanas un pildīšanas vēsturi un alus tipus. Operatori, konts un tvertnes paliks.</p></div><button class="danger-button solid" data-reset-brewing-data>${icon("Trash2", 17)} Dzēst visu alus vēsturi</button></section></main>`, "Iestatījumi");
+  const calibrationPanel=`<section class="panel calibration-log"><div class="panel-title"><div><p class="eyebrow">CO₂ aprīkojums</p><h2>Kalibrācijas žurnāls</h2></div><span>Audits · ${calibrationLogs.length}</span></div><p>Reģistrē ierīci un faktisko kalibrācijas laiku. Šis ieraksts neizmaina CO₂ mērījumus vai līdzsvara aprēķinus.</p><form id="calibration-log-form" class="calibration-form"><label class="field">Ierīce<input name="deviceName" maxlength="120" required placeholder="Piem., CBox 1"></label><label class="field">Kalibrēts (Rīgas laiks)<input name="calibratedAt" type="datetime-local" value="${localDateTimeValue()}" required></label><label class="field full">Piezīme<textarea name="note" maxlength="1000" rows="2" placeholder="Neobligāta piezīme"></textarea></label><div class="form-error full" role="status"></div><button class="secondary full">Reģistrēt kalibrāciju</button></form><div class="calibration-entries">${calibrationLogs.length?calibrationLogs.map((entry)=>`<article><strong>${escapeHtml(entry.deviceName||"Ierīce nav norādīta")}</strong><span>Kalibrēts ${entry.calibratedAt?new Date(entry.calibratedAt).toLocaleString("lv-LV",{timeZone:"Europe/Riga",hourCycle:"h23"}):"laiks nav reģistrēts"}</span><small>${escapeHtml(entry.note||"Bez piezīmes")} · reģistrēja ${escapeHtml(state.operators.find((operator)=>operator.id===entry.operatorId)?.name||"operators")}</small></article>`).join(""):`<p class="empty-state compact">Kalibrācijas ierakstu vēl nav.</p>`}</div></section>`;
+  const accessibilityPanel=`<section class="panel"><div class="panel-title"><h2>Lasāmība un sesijas bloķēšana</h2><span>Ierīces iestatījums</span></div><form id="ui-preferences-form" class="ui-preferences"><label><input name="highContrast" type="checkbox" ${uiPrefs.highContrast?"checked":""}> Paaugstināts kontrasts</label><label>Teksta izmērs<select name="textScale"><option value="normal" ${uiPrefs.textScale==="normal"?"selected":""}>Standarta</option><option value="large" ${uiPrefs.textScale==="large"?"selected":""}>Lielāks</option></select></label><label>Bloķēt pēc neaktivitātes<select name="idleLockMinutes"><option value="0" ${uiPrefs.idleLockMinutes===0?"selected":""}>Izslēgts</option><option value="5" ${uiPrefs.idleLockMinutes===5?"selected":""}>5 min</option><option value="15" ${uiPrefs.idleLockMinutes===15?"selected":""}>15 min</option><option value="30" ${uiPrefs.idleLockMinutes===30?"selected":""}>30 min</option></select></label></form><small>Bloķēšana vispirms saglabā mērījuma melnrakstu un pēc tam prasa operatora PIN.</small></section>`;
+  shell(`<main class="narrow"><section class="page-heading"><div><p class="eyebrow">Konfigurācija</p><h1>Iestatījumi</h1></div></section>${accessibilityPanel}${calibrationPanel}<section class="panel"><div class="panel-title"><h2>Operatori</h2><span>Katram operatoram ir savs PIN</span></div><div class="operator-list">${state.operators.map((operator) => `<div class="operator-row"><span class="avatar">${escapeHtml(operator.name.slice(0, 1).toUpperCase())}</span><strong>${escapeHtml(operator.name)}</strong>${operator.id === state.activeOperatorId ? `<span class="current-label">Aktīvs</span>` : ""}</div>`).join("")}<form id="operator-form" class="inline-form"><input name="name" placeholder="Jauna operatora vārds" required><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="PIN (4–8 cipari)" required><button class="secondary">${icon("UserPlus")} Pievienot</button></form></div></section><section class="panel pin-panel"><div class="panel-title"><div><h2>Mainīt savu PIN</h2><p>Aktīvais operators: ${escapeHtml(currentOperator()?.name || "—")}</p></div><span>PIN netiek glabāts atklātā tekstā</span></div><form id="change-pin-form" class="pin-form"><div class="field"><label>Pašreizējais PIN</label><input name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="field"><label>Jaunais PIN</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="field"><label>Atkārto jauno PIN</label><input name="newPinConfirm" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></div><div class="auth-message full" id="pin-message"></div><button class="secondary full">${icon("KeyRound")} Nomainīt PIN</button></form></section><section class="panel notification-panel"><div><h2>${icon("BellRing")} Darbu paziņojumi</h2><p>Atverot aplikāciju un ieejot operatora profilā, parādīsies šodienas obligātie mērījumi un procesa darbības.</p></div><button class="secondary" data-enable-notifications>${"Notification" in window && Notification.permission === "granted" ? `${icon("CircleCheck")} Sistēmas paziņojumi ieslēgti` : `${icon("Bell")} Ieslēgt sistēmas paziņojumus`}</button></section><section class="panel backup-panel"><div class="panel-title"><div><p class="eyebrow">Pirmdienas drošības kopija</p><h2>Vēstures eksports un pārbaude</h2></div><span>${latestBackup ? "Pārbaudīts" : "Nepieciešams"}</span></div><p>JSON ir pilna atjaunošanai paredzēta kopija. CSV faili ir pārskatīšanai. PIN, operatoru sesijas un Push abonementi netiek eksportēti.</p><p class="backup-status">${backupStatus}</p><div class="backup-actions"><button class="primary" data-export-backup="json">${icon("Download",17)} Lejupielādēt pilnu JSON</button><button class="secondary" data-export-backup="csv">${icon("Files",17)} Lejupielādēt CSV failus</button><button class="secondary" data-restore-backup>${icon("ShieldCheck",17)} Pārbaudīt rezerves kopiju</button></div><small>Atjaunošana šajā produkcijas vidē ir tikai drošības pārbaude. Faktisku atjaunošanu vispirms veic atsevišķā testa Supabase projektā.</small>${latestDrill?`<p class="backup-status">Pēdējā pārbaude: ${new Date(latestDrill.createdAt).toLocaleString("lv-LV")} · ${latestDrill.status === "validated" ? "derīga" : "bloķēta"}</p>`:""}</section><section class="panel history-import-panel"><div class="panel-title"><div><p class="eyebrow">BeerSmith vēsture</p><h2>Importēt vēsturiskas partijas</h2></div><span>JSON / XML</span></div><p>Vari augšupielādēt sagatavotu JSON vai BeerSmith XML/.bsmx eksporta failu. Imports saglabā tikai avotā atrastos mērījumus; tukši lauki netiek izdomāti. Partijas ar jau esošu partijas numuru tiek automātiski ignorētas. Importētās partijas ir pabeigta vēsture — tās neaizņem tvertnes un neveido šodienas darbus.</p><input id="history-import-file" type="file" accept="application/json,text/xml,application/xml,.json,.xml,.bsmx" hidden><button class="secondary" data-import-history>${icon("Upload",17)} Atlasīt BeerSmith importa failu</button></section><section class="panel notice"><h2>${icon(isSupabaseConfigured ? "CloudCog" : "CloudOff")} ${isSupabaseConfigured ? "Supabase sinhronizācija aktīva" : "Lokālais režīms"}</h2><p>${isSupabaseConfigured ? "Tiešsaistē izmaiņas tiek nosūtītas uz kopīgo datubāzi. Bezsaistē tās paliek šajā ierīcē un tiks nosūtītas pēc interneta atjaunošanās." : "Dati droši glabājas šajā ierīcē un tiks nosūtīti pēc interneta atjaunošanās."}</p><strong>${state.pendingSync.length} ieraksti gaida sinhronizāciju</strong></section><section class="panel reset-panel"><div><p class="eyebrow danger-text">Bīstamā zona</p><h2>Dzēst visus alus datus</h2><p>Neatgriezeniski dzēsīs visas partijas, mērījumus, darbības, filtrēšanas un pildīšanas vēsturi un alus tipus. Operatori, konts un tvertnes paliks.</p></div><button class="danger-button solid" data-reset-brewing-data>${icon("Trash2", 17)} Dzēst visu alus vēsturi</button></section></main>`, "Iestatījumi");
 }
 
 function resetBrewingDataDialog() {
@@ -1826,6 +1942,11 @@ function render() {
   else if (route === "history") historyPage();
   else if (route === "analytics") analyticsPage();
   else settingsPage();
+  resetIdleLockTimer();
+}
+
+for (const activity of ["pointerdown", "keydown", "input", "focusin"]) {
+  document.addEventListener(activity, resetIdleLockTimer, { passive:true });
 }
 
 document.addEventListener("click", async (event) => {
@@ -1845,6 +1966,8 @@ document.addEventListener("click", async (event) => {
   if (event.target.closest('[data-round-next]')) { tankRound = advanceTankRound(localStorage, tankRoundScope, tankRound, 'visited'); render(); return; }
   const roundOpenButton = event.target.closest('[data-round-open]');
   if (roundOpenButton) { const batch = activeBatches().find((item) => item.fermenterNumber === Number(roundOpenButton.dataset.roundOpen)); if (batch) { selectedBatchId = batch.id; route = 'batch'; render(); } return; }
+  const vesselQrButton = event.target.closest("[data-vessel-qr]");
+  if (vesselQrButton) { event.stopPropagation(); await showVesselQr(Number(vesselQrButton.dataset.vesselQr)); return; }
   const filterButton = event.target.closest("[data-tank-filter]");
   if (filterButton) { tankFilter = filterButton.dataset.tankFilter; render(); app.querySelector(`[data-tank-filter="${tankFilter}"]`)?.focus(); return; }
   const viewButton = event.target.closest("[data-tank-view]");
@@ -1868,6 +1991,8 @@ document.addEventListener("click", async (event) => {
   if (vesselCleaningButton) { vesselCleaningDialog(Number(vesselCleaningButton.dataset.vesselCleaning)); return; }
   const batchButton = event.target.closest("[data-open-batch]");
   if (batchButton) { selectedBatchId = batchButton.dataset.openBatch; route = "batch"; render(); return; }
+  const batchCsvButton = event.target.closest("[data-export-batch-csv]");
+  if (batchCsvButton) { exportBatchCsv(batchCsvButton.dataset.exportBatchCsv); return; }
   const carbonationAdvisorButton = event.target.closest("[data-open-carbonation-advisor]");
   if (carbonationAdvisorButton) {
     const batch = state.batches.find((item) => item.id === carbonationAdvisorButton.dataset.openCarbonationAdvisor);
@@ -1917,12 +2042,25 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.closest("#ui-preferences-form")) {
+    const form = event.target.form;
+    const prefs = { highContrast:form.elements.highContrast.checked, textScale:form.elements.textScale.value, idleLockMinutes:Number(form.elements.idleLockMinutes.value) };
+    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify(prefs));
+    applyUiPreferences();
+    resetIdleLockTimer();
+  }
   if (event.target.matches("[data-history-query]")) { historyQuery = event.target.value; historyPage(); }
   if (event.target.matches("[data-history-beer]")) { historyBeerTypeId = event.target.value; historyPage(); }
   if (event.target.matches("[data-history-from]")) { historyFrom = event.target.value; historyPage(); }
   if (event.target.matches("[data-history-to]")) { historyTo = event.target.value; historyPage(); }
   if (event.target.matches("[data-analysis-beer]")) {
     selectedAnalysisBeerId = event.target.value;
+    selectedAnalysisBatchIds = [];
+    render();
+  }
+  if (event.target.matches("[data-analysis-batch]")) {
+    const selected = comparableBatches(state.batches, selectedAnalysisBeerId).map((batch) => batch.id);
+    selectedAnalysisBatchIds = toggleHistoricalSelection(selectedAnalysisBatchIds, event.target.dataset.analysisBatch, selected);
     render();
   }
   if (event.target.matches("#history-import-file")) {
@@ -1939,6 +2077,7 @@ document.addEventListener("submit", async (event) => {
   if (event.target.id === "operator-unlock-form") { await submitOperatorUnlock(event.target); return; }
   if (event.target.id === "batch-form") await submitBatch(event.target);
   if (event.target.id === "measurement-form") await submitMeasurement(event.target);
+  if (event.target.id === "calibration-log-form") { await saveCalibrationLog(event.target); return; }
   if (event.target.id === "operator-form") {
     const data = Object.fromEntries(new FormData(event.target));
     const { data: operator, error } = await supabase.rpc("create_operator_with_session", {
@@ -1950,6 +2089,30 @@ document.addEventListener("submit", async (event) => {
   if (event.target.id === "change-pin-form") { await changeOperatorPin(event.target); }
   if (event.target.id === "carbonation-advisory-form") { await saveCarbonationAdvisory(event.target); }
 });
+
+async function saveCalibrationLog(form) {
+  const errorNode = form.querySelector(".form-error");
+  if (!isSupabaseConfigured || !navigator.onLine || !operatorSessionToken()) {
+    errorNode.textContent = "Kalibrācijas žurnālam vajadzīgs pārbaudīts operatora savienojums.";
+    return;
+  }
+  const data = Object.fromEntries(new FormData(form));
+  const calibratedAt = rigaLocalDateTimeToIso(data.calibratedAt.slice(0, 10), Number(data.calibratedAt.slice(11, 13)), Number(data.calibratedAt.slice(14, 16)));
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const { error } = await supabase.rpc("record_co2_calibration_log", {
+      session_token: operatorSessionToken(), expected_operator_id: state.activeOperatorId,
+      device_name: data.deviceName.trim(), calibrated_at: calibratedAt, calibration_note: data.note.trim(),
+    });
+    if (error) throw error;
+    await refreshRemoteState();
+    render();
+  } catch (error) {
+    errorNode.textContent = `Kalibrāciju neizdevās reģistrēt: ${friendlySyncError(error)}`;
+    button.disabled = false;
+  }
+}
 
 async function saveCarbonationAdvisory(form) {
   if (!navigator.onLine) { alert("Karbonizācijas drošības datus var saglabāt tikai tiešsaistē."); return; }

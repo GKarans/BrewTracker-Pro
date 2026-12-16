@@ -6,6 +6,7 @@ const { responses, supabaseMock } = vi.hoisted(() => {
     from: vi.fn((table) => {
       const query = {
         select: () => query,
+        eq: () => query,
         order: () => query,
         limit: () => query,
         then: (resolve, reject) => Promise.resolve(responses.get(table) ?? { data: undefined, error: null }).then(resolve, reject),

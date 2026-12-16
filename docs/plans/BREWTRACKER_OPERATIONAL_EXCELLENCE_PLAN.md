@@ -488,7 +488,6 @@ Implementation status (2026-11-24): browser-initiated JSON and CSV exports, SHA-
 
 ## Explicitly deferred
 
-- QR codes on tanks.
 - Direct sensor/hardware integration.
 - Full BeerSmith recipe and inventory duplication.
 - Ingredient-lot root-cause tracking.
@@ -502,3 +501,7 @@ Implementation status (2026-11-24): browser-initiated JSON and CSV exports, SHA-
 Fāžu pierādījumi un failu saraksts ir `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md`. Lokāli pabeigts Chrome walkthrough galvenajiem ekrāniem (390×844 un 1365×900), PIN kļūdas/atkārtojuma un operatora pārslēgšanas plūsma, tvertņu tīrības statusi, apgaitas pārlādes stāvoklis, mērījuma pH brīdinājums, analīzes/diagrammas pieejamība un vēstures filtru tukšais stāvoklis. `npm test` iziet ar 121 testu; `npm run build` iziet ar 397,71 kB sākuma JS chunk bez 500 kB brīdinājuma. `scripts/test-measurement-group.mjs` iziet izolētā PGlite vidē ar sintētiskiem datiem.
 
 Šī piezīme neaizver ārējos Phase 0/1/7/8 kontrolpunktus. Produkcijas plāna limiti, tvertņu datu plāksnītes/PRV, S/A/D SOP, karstie/aukstie tilpumi, Supabase RLS izpilde un migrāciju stāvoklis, Netlify publicēšana, cita projekta atjaunošanas mēģinājums, reālas ierīces/Push piegāde nav pārbaudīta no lokālās vides. Aktuālās jaunās migrācijas ir papildinošas 018 un 019; produkcijā tās jāpalaiž secībā tikai pēc pašreizējā migrāciju stāvokļa pārbaudes.
+
+## Lokālā Goal papildinājuma robeža · 2026-12-16
+
+Tvertņu QR kodi tagad ir ieviesti kā PIN aizsargātas dziļās saites (vairs nav atlikts UI elements). Lokāli E2E aptver arī QR, izvēlamās vēsturiskās analīzes līknes/skāriena punktus, vienas partijas CSV, lasāmības preferences un kalibrācijas žurnāla UI. Jaunā papildinošā migrācija ir `202612160020_co2_calibration_log.sql`, pēc 018 un 019. Tāpat kā iepriekšējās migrācijas, to izpilda tikai pēc Supabase testa projektā pārbaudītas secības un nekad neuzskata lokālo PGlite par produkcijas pierādījumu. RLS ar divām darītavām, atjaunošanas drills, Netlify, reāla ierīce/PWA/07:00 Push un 8 t/operatoru pilots joprojām ir atsevišķi izlaišanas pārbaudes punkti.

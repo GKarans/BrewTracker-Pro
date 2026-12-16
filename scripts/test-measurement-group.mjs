@@ -32,6 +32,15 @@ insert into public.work_items(id,brewery_id,batch_id,occurrence_key,work_type,la
 select id::uuid,'${tenant}','${batchId}',kind,kind,kind,now(),'accepted','${actor}',now()
 from (values ('${spund}','spund'),('${hop}','dry_hop'),('${cool}','cool')) t(id,kind);`)
 const token=(await db.query(`select session_token from public.create_operator_session('${actor}','1234')`)).rows[0].session_token
+await assert.rejects(db.query("select public.record_co2_calibration_log($1,$2,$3,$4,$5)",["invalid",actor,"CBox","2026-01-02T08:00:00Z","bad token"]),/session/i)
+await db.exec("set role authenticated")
+const calibration=(await db.query("select public.record_co2_calibration_log($1,$2,$3,$4,$5) id",[token,actor,"CBox","2026-01-02T08:00:00Z","synthetic calibration"])).rows[0].id
+await db.exec("reset role")
+const calibrationAudit=(await db.query("select operator_id,table_name,new_data from audit_log where id=$1",[calibration])).rows[0]
+assert.equal(calibrationAudit.operator_id,actor)
+assert.equal(calibrationAudit.table_name,"co2_calibration")
+assert.equal(calibrationAudit.new_data.device_name,"CBox")
+assert.equal(calibrationAudit.new_data.note,"synthetic calibration")
 const action=(type,workId,hour)=>({id:uid(),type,workId,workVersion:1,performedAt:'2026-01-02T'+hour+':00:00Z'})
 const payload={batchId,version:1,measurement:{id:reading,batch_id:batchId,measured_at:'2026-01-02T08:00:00Z',gravity:1015,ph:4.3,temperature_c:17,pressure_bar:0,co2_vol:2.1,co2_measurement_method:'CBox'},
 actions:[action('spund',spund,10),action('dry_hop',hop,11)]}

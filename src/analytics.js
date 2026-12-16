@@ -30,7 +30,7 @@ export function seriesForBatch(batch, metric) {
     .filter((m) => m && m.measuredAt)
     .sort((a, b) => new Date(a.measuredAt) - new Date(b.measuredAt))
     .filter((m) => m[metric] !== null && m[metric] !== undefined && Number.isFinite(Number(m[metric])))
-    .map((m) => ({ day: dayAt(batch, m.measuredAt), value: Number(m[metric]), measuredAt: m.measuredAt }));
+    .map((m) => ({ day: dayAt(batch, m.measuredAt), value: Number(m[metric]), measuredAt: m.measuredAt, co2MeasurementMethod: m.co2MeasurementMethod || null }));
 }
 
 /** Linear interpolation is used only between actually measured neighbouring points. */

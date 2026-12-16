@@ -464,3 +464,10 @@ Pēc GitHub `main` izmaiņām jānotiek Netlify deploy. Pirms apgalvot, ka funkc
 - Pārbaudes pēc šīm izmaiņām: Chrome E2E 390×844 un 1365×900; Vitest 121/121; `scripts/test-measurement-group.mjs` PGlite migrāciju regresija; Vite build ar 397,71 kB sākuma JS chunk un bez 500 kB brīdinājuma.
 - Šie rezultāti apliecina tikai lokālu kodu/testa vidi. Tie neapliecina migrācijas produkcijā, GitHub push vai Netlify deploy, reālu lietotāja mērījuma saglabāšanu, PWA instalāciju vai 07:00 `Europe/Riga` Push piegādi.
 
+## 16.12.2026 · UI/UX 2.0 Goal turpinājums
+
+- Lokālais statusa žurnāls ir `docs/plans/BREWTRACKER_UI_UX_2_PROGRESS.md`; jaunākās implementācijas ietver QR saiti ar parasto PIN vārtu plūsmu, līdz divām izvēlamām vēsturiskām līknēm, skāriena datu punkta nolasīšanu, partijas CSV, lokālas lasāmības/neaktivitātes preferences un auditētu CO₂ ierīces kalibrācijas žurnālu.
+- Jaunā migrācija ir `supabase/migrations/202612160020_co2_calibration_log.sql`; secība ir 018 measurement group, 019 measurement edit, 020 CO₂ calibration audit. Tā ir papildinoša, bet RPC tiesības/`audit_log` uzvedība pirms izvietošanas jāpārbauda testa Supabase projektā. Produkcijā migrācija nav palaista.
+- QR pakotne tiek dinamiski ielādēta, kad atver QR darbību. Nekas neizmaina karbonizācijas vai zudumu fiziku. CSV izlaiž trūkstošus mērījumus kā tukšus.
+- E2E API ir pārtverts un lieto tikai sintētiskus datus. Neuztvert lokālo PGlite migrāciju pārbaudi kā produkcijas RLS, Netlify, PWA, Push vai rezerves atjaunošanas pierādījumu. Šie kontrolpunkti ir uzskaitīti progresa un operatīvās izcilības plānā.
+

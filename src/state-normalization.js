@@ -5,7 +5,7 @@ export function arrayOrEmpty(value) {
 const ARRAY_FIELDS = [
   "operators", "beerTypes", "fermenters", "batches", "deletedBatches", "workItems",
   "workItemEvents", "cleaningCycles", "cleaningEvents", "volumeEvents", "pendingSync",
-  "backupExports", "backupRestoreDrills",
+  "backupExports", "backupRestoreDrills", "carbonationCalibrationLogs",
 ];
 
 /** Fill absent legacy collection fields without inventing measurement values. */

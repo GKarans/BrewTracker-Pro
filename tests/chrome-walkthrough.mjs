@@ -11,6 +11,7 @@ await server.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 async function installSyntheticApi(page, apiRequests) {
+  let calibrationWritten = false;
   await page.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -41,6 +42,7 @@ async function installSyntheticApi(page, apiRequests) {
       return route.fulfill({ status: 200, headers, body: body.operator_pin === '0000' ? 'null' : JSON.stringify({ session_token: `synthetic-session-${body.target_operator_id}` }) });
     }
     if (path === '/rest/v1/rpc/revoke_operator_session') return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
+    if (path === '/rest/v1/rpc/record_co2_calibration_log') { calibrationWritten = true; return route.fulfill({ status: 200, headers, body: '1' }); }
     if (path === '/rest/v1/rpc/validate_operator_session') {
       const sessionToken = request.postDataJSON().session_token;
       return route.fulfill({ status: 200, headers, body: JSON.stringify(sessionToken.endsWith('synthetic-operator-2') ? 'synthetic-operator-2' : 'synthetic-operator') });
@@ -55,7 +57,18 @@ async function installSyntheticApi(page, apiRequests) {
     if (path === '/rest/v1/batches') return route.fulfill({ status: 200, headers, body: JSON.stringify([
       { id: 'synthetic-batch-9', batch_number: '269901', brew_year: 2026, sequence_number: 1, fermenter_id: 'synthetic-tank-9', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-12-10', status: 'active', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 1 },
       { id: 'synthetic-batch-11', batch_number: '269902', brew_year: 2026, sequence_number: 2, fermenter_id: 'synthetic-tank-11', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-12-10', status: 'active', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 1 },
+      { id: 'synthetic-history-a', batch_number: '269801', brew_year: 2026, sequence_number: 1, fermenter_id: 'synthetic-tank-9', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-11-10', finished_at: '2026-11-20T12:00:00Z', fermenter_released_at: '2026-11-20T12:00:00Z', status: 'finished', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 2 },
+      { id: 'synthetic-history-b', batch_number: '269802', brew_year: 2026, sequence_number: 2, fermenter_id: 'synthetic-tank-11', beer_type_id: 'synthetic-beer', volume_tons: 4, brew_date: '2026-11-12', finished_at: '2026-11-22T12:00:00Z', fermenter_released_at: '2026-11-22T12:00:00Z', status: 'finished', fg_target: 1010, og_target: 1050, co2_target: 2.4, has_dry_hop: false, version: 2 },
     ]) });
+    if (path === '/rest/v1/measurements') return route.fulfill({ status: 200, headers, body: JSON.stringify([
+      { id: 'history-a-0', batch_id: 'synthetic-history-a', measured_at: '2026-11-10T09:00:00Z', created_at: '2026-11-10T09:02:00Z', gravity: 1050, ph: 5.2, temperature_c: 18, pressure_bar: 0.4, operator_id: 'synthetic-operator' },
+      { id: 'history-a-1', batch_id: 'synthetic-history-a', measured_at: '2026-11-13T09:00:00Z', created_at: '2026-11-13T09:02:00Z', gravity: 1020, ph: 4.5, temperature_c: 18, pressure_bar: 0.8, operator_id: 'synthetic-operator' },
+      { id: 'history-b-0', batch_id: 'synthetic-history-b', measured_at: '2026-11-12T09:00:00Z', created_at: '2026-11-12T09:02:00Z', gravity: 1052, ph: 5.1, temperature_c: 19, pressure_bar: 0.5, operator_id: 'synthetic-operator' },
+      { id: 'history-b-1', batch_id: 'synthetic-history-b', measured_at: '2026-11-15T09:00:00Z', created_at: '2026-11-15T09:02:00Z', gravity: 1018, ph: 4.4, temperature_c: 19, pressure_bar: 0.9, operator_id: 'synthetic-operator' },
+    ]) });
+    if (path === '/rest/v1/audit_log') return route.fulfill({ status: 200, headers, body: JSON.stringify(calibrationWritten ? [
+      { id: 1, operator_id: 'synthetic-operator-2', table_name: 'co2_calibration', new_data: { device_name: 'CBox tests', calibrated_at: '2026-12-16T10:00:00Z', note: 'Sintētiska pārbaude' }, created_at: '2026-12-16T10:05:00Z' },
+    ] : []) });
     if (path.startsWith('/rest/v1/')) return route.fulfill({ status: 200, headers, body: '[]' });
     if (path.startsWith('/auth/v1/')) return route.fulfill({ status: 204, headers: { ...headers, 'content-type': '' }, body: '' });
     return route.fulfill({ status: 200, headers, body: '[]' });
@@ -81,7 +94,7 @@ async function login(page, apiRequests) {
 
 try {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
-    const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport, serviceWorkers: 'block', hasTouch: viewport.width < 700 });
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     const apiRequests = [];
@@ -103,6 +116,11 @@ try {
     assert.ok(apiRequests.includes('POST /rest/v1/rpc/revoke_operator_session'), 'switch revoked the prior server session');
     assert.match(await page.locator('body').innerText(), /Brīva · netīra/);
     assert.match(await page.locator('body').innerText(), /Brīva · tīra/);
+    await page.locator('[data-vessel-qr="9"]').click();
+    await page.getByRole('heading', { name: 'QR saite uz tvertnes skatu' }).waitFor();
+    await page.locator('.qr-code img').waitFor();
+    assert.match(await page.locator('.vessel-qr-dialog input[readonly]').inputValue(), /[?&]tank=9/);
+    await page.locator('.vessel-qr-dialog .dialog-close').click();
     await page.getByRole('button', { name: 'Sākt jaunu partiju' }).click();
     assert.equal(await page.locator('select[name="fermenterNumber"] option[value="2"]').isDisabled(), true, 'dirty vessel cannot be selected for a new batch');
     await page.locator('[data-route="dashboard"]:visible').first().click();
@@ -118,6 +136,11 @@ try {
     await page.getByRole('heading', { name: /1 apmeklētas · 1 izlaistas no 2/ }).waitFor();
     await page.locator('[data-round-clear]').click();
     await page.locator('[data-open-batch="synthetic-batch-9"]').click();
+    const [batchCsv] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-batch-csv="synthetic-batch-9"]').click(),
+    ]);
+    assert.match(batchCsv.suggestedFilename(), /269901.*\.csv$/i, 'batch CSV export names the selected batch');
     await page.locator('#measurement-form [name="gravity"]').fill('1050');
     await page.locator('#measurement-form [name="ph"]').fill('47');
     await page.locator('#measurement-form [name="temperature"]').fill('19.5');
@@ -128,7 +151,35 @@ try {
     await page.locator('[data-route="tasks"]:visible').first().click();
     assert.match(await page.locator('body').innerText(), /Darbi/);
     await page.locator('[data-route="analytics"]:visible').first().click();
-    assert.match(await page.locator('body').innerText(), /analīzei|Analīzei/);
+    assert.match(await page.locator('body').innerText(), /analīze/);
+    const historicalOptions = page.locator('[data-analysis-batch]');
+    assert.equal(await historicalOptions.count(), 2, 'analysis lists only actual completed batches');
+    await historicalOptions.nth(0).evaluate((element) => element.click());
+    await page.waitForFunction(() => document.querySelectorAll('[data-analysis-batch]:checked').length === 1);
+    await page.locator('[data-analysis-batch]:not(:checked)').first().evaluate((element) => element.click());
+    await page.waitForFunction(() => document.querySelectorAll('[data-analysis-batch]:checked').length === 2);
+    assert.equal(await page.locator('[data-analysis-batch]:checked').count(), 2, 'up to two historical curves can be selected');
+    assert.ok(await page.locator('.batch-line.historical-overlay').count() >= 4, 'historical measured curves are overlaid');
+    const plot = page.locator('.analysis-metric-card .chart-plot').first();
+    const plotBox = await plot.boundingBox();
+    await page.evaluate(({ x, y }) => {
+      const plot = document.querySelector('.analysis-metric-card .chart-plot');
+      for (const [type, clientX] of [['pointerdown', x + plot.clientWidth * .1], ['pointermove', x + plot.clientWidth * .7], ['pointerup', x + plot.clientWidth * .7]]) {
+        plot.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX, clientY: y + 30 }));
+      }
+    }, { x: plotBox.x, y: plotBox.y });
+    assert.match(await page.locator('.analysis-metric-card .chart-readout').first().innerText(), /Partija #26980[12].*vidējais.*starpība/);
+    await page.locator('[data-route="settings"]:visible').first().click();
+    await page.locator('#calibration-log-form [name="deviceName"]').fill('CBox tests');
+    await page.locator('#calibration-log-form [name="note"]').fill('Sintētiska pārbaude');
+    await page.locator('#calibration-log-form button').click();
+    await page.waitForTimeout(500);
+    assert.ok(apiRequests.includes('POST /rest/v1/rpc/record_co2_calibration_log'), `calibration entry uses the audited operator-session RPC; requests=${apiRequests.filter((item) => item.includes('calibration'))}; errors=${pageErrors.join('; ')}; form=${await page.locator('#calibration-log-form .form-error').innerText()}`);
+    await page.locator('#ui-preferences-form [name="highContrast"]').check();
+    await page.locator('#ui-preferences-form [name="textScale"]').selectOption('large');
+    await page.locator('#ui-preferences-form [name="idleLockMinutes"]').selectOption('5');
+    await page.waitForFunction(() => document.documentElement.dataset.contrast === 'high' && document.documentElement.dataset.textScale === 'large');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('brewtracker-ui-preferences'))), { highContrast: true, textScale: 'large', idleLockMinutes: 5 }, 'readability and idle-lock preferences persist locally');
     const chart = await page.evaluate(async () => {
       const { enhanceAccessibleUi } = await import('/src/ui-foundation.js');
       const host = document.createElement('article');
@@ -142,11 +193,20 @@ try {
     assert.match(chart.readout, /Partija #test.*Blīvums: 1014/);
     await page.locator('[data-route="history"]:visible').first().click();
     await page.locator('[data-history-query]').waitFor();
-    assert.match(await page.locator('.history-filter-count').innerText(), /Rādītas 0 no 0/);
+    assert.match(await page.locator('.history-filter-count').innerText(), /Rādītas 2 no 2/);
     await page.getByRole('button', { name: /Aktīvais operators: Jēška/ }).click();
     await page.getByRole('button', { name: 'Iziet no kopīgā konta' }).click();
     await page.locator('#auth-form').waitFor();
     assert.ok(apiRequests.includes('POST /auth/v1/logout'));
+    await page.goto('http://127.0.0.1:5199/?tank=9', { waitUntil: 'networkidle' });
+    await page.locator('#auth-form input[name="email"]').fill('operator@example.test');
+    await page.locator('#auth-form input[name="password"]').fill('synthetic-password');
+    await page.locator('#auth-form button[type="submit"]').click();
+    await page.locator('#operator-unlock-form select[name="operatorId"]').selectOption('synthetic-operator');
+    await page.locator('#operator-unlock-form input[name="pin"]').fill('1234');
+    await page.locator('#operator-unlock-form button[type="submit"]').click();
+    await page.getByRole('heading', { name: 'Test alus' }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('tank'), false, 'deep link is cleared after authenticated routing');
     assert.deepEqual(pageErrors, [], `Unhandled browser errors at ${viewport.width}px: ${pageErrors.join('; ')}`);
     console.log(`Chrome walkthrough passed synthetic PIN retry, session switch/sign-out, tasks and analytics at ${viewport.width}x${viewport.height}`);
     await page.close();

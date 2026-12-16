@@ -8,7 +8,7 @@ function throwOnError(result) {
 }
 
 export async function fetchRemoteState(localState, breweryId, sessionToken = null) {
-  const [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills] = await Promise.all([
+  const [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills, calibrationAudit] = await Promise.all([
     supabase.from("fermenters").select("*").order("number"),
     supabase.from("beer_types").select("*").order("name"),
     supabase.from("batches").select("*").order("brew_date"),
@@ -23,14 +23,15 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
     supabase.from("batch_carbonation_advisories").select("*"),
     supabase.from("backup_exports").select("*").order("exported_at", { ascending: false }).limit(12),
     supabase.from("backup_restore_drills").select("*").order("created_at", { ascending: false }).limit(12),
+    supabase.from("audit_log").select("id,operator_id,new_data,created_at").eq("table_name", "co2_calibration").order("created_at", { ascending: false }).limit(50),
   ]);
-  [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills].forEach(throwOnError);
+  [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills, calibrationAudit].forEach(throwOnError);
   let deletedBatches = arrayOrEmpty(localState?.deletedBatches);
   if (sessionToken) {
     const deleted = await supabase.rpc("list_deleted_batches", { session_token: sessionToken });
     deletedBatches = arrayOrEmpty(throwOnError(deleted));
   }
-  const [fermenterRows, beerTypeRows, batchRows, measurementRows, actionRows, packagingRows, workItemRows, workEventRows, cleaningRows, cleaningEventRows, volumeRows, advisoryRows, backupRows, restoreRows] = [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills].map((result) => arrayOrEmpty(result?.data));
+  const [fermenterRows, beerTypeRows, batchRows, measurementRows, actionRows, packagingRows, workItemRows, workEventRows, cleaningRows, cleaningEventRows, volumeRows, advisoryRows, backupRows, restoreRows, calibrationRows] = [fermenters, beerTypes, batches, measurements, actions, packagingRuns, workItems, workItemEvents, cleaningCycles, cleaningEvents, volumeEvents, carbonationAdvisories, backupExports, backupRestoreDrills, calibrationAudit].map((result) => arrayOrEmpty(result?.data));
   const activeBatchRows = batchRows.filter((item) => !item.deleted_at);
   const activeMeasurements = measurementRows.filter((item) => !item.deleted_at);
   const activeActions = actionRows.filter((item) => !item.deleted_at);
@@ -95,6 +96,7 @@ export async function fetchRemoteState(localState, breweryId, sessionToken = nul
     }])),
     backupExports: backupRows.map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, schemaVersion:item.schema_version, rowCounts:item.row_counts, exportedAt:item.exported_at })),
     backupRestoreDrills: restoreRows.map((item) => ({ id:item.id, operatorId:item.operator_id, checksum:item.payload_checksum, schemaVersion:item.schema_version, rowCounts:item.row_counts, status:item.status, details:item.details, createdAt:item.created_at })),
+    carbonationCalibrationLogs: calibrationRows.map((item) => ({ id:item.id, operatorId:item.operator_id, deviceName:item.new_data?.device_name || null, calibratedAt:item.new_data?.calibrated_at || null, note:item.new_data?.note || null, createdAt:item.created_at })),
     pendingSync: [],
     breweryId,
   });
