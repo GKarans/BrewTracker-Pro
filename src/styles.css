@@ -155,3 +155,39 @@ h1,h2,strong { font-family:Manrope,sans-serif; }h1{font-size:clamp(28px,4vw,42px
 #measurement-form .text-button[hidden] {display:none}
 .measurement-cards{display:none}.measurement-card{border:1px solid var(--border,#294638);border-radius:14px;padding:14px;margin:10px 0;background:#10271b}.measurement-card header,.measurement-card footer{display:flex;justify-content:space-between;align-items:center;gap:8px}.measurement-card header span{color:var(--muted)}.measurement-values{display:flex;flex-wrap:nowrap;gap:6px;margin:12px 0;overflow-x:auto}.measurement-values span{flex:1 0 92px;background:#091b13;border-radius:9px;padding:9px 7px;color:var(--muted);font-size:.82rem}.measurement-values b{display:block;color:var(--text,#eef7f0);font-size:1rem}.measurement-card footer{justify-content:flex-end;margin-top:12px}
 @media(max-width:700px){.measurement-cards{display:block}.table-wrap:has(table tbody tr td:nth-child(9)){display:none}}
+
+/* Work and batch status hierarchy */
+.planning-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+.planning-summary .summary-overdue{border-color:#9b493c;background:#2c1917}
+.planning-summary .summary-overdue strong{color:#ff9e8d}
+.planning-summary .summary-today{border-color:#9c742c;background:#2a2314}
+.planning-summary .summary-today strong{color:#ffd071}
+.planning-summary .summary-accepted{border-color:#47765b;background:#14291e}
+.planning-summary .summary-accepted strong{color:#8de0ad}
+.timeline-task-content{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:4px}
+.timeline-task-content>strong,.timeline-task-content>small{overflow-wrap:anywhere}
+.work-state-badge{display:inline-flex;align-items:center;max-width:100%;padding:4px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}
+.work-state-badge.todo{background:#332916;border-color:#745a29;color:#ffdc91}
+.work-state-badge.accepted{background:#163b28;border-color:#397653;color:#a6e9bf}
+.work-state-badge.postponed{background:#252d32;border-color:#596b72;color:#d0e0e5}
+.work-state-badge.completed{background:#163b28;color:#a6e9bf}
+.work-state-badge.skipped,.work-state-badge.unknown{background:#302322;color:#e5b4aa}
+.tank-card.occupied{align-items:stretch}
+.tank-card.occupied>.tank-main{display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.tank-card.occupied .tank-main>h2{margin:0}
+.batch-status-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.batch-status-line>small{color:var(--muted);font-size:11px}
+.batch-stage{display:inline-flex;padding:4px 8px;border:1px solid #44634f;border-radius:999px;background:#142c1e;color:#bce8ca;font-size:11px;font-weight:800}
+.batch-stage.dry_hop{border-color:#8a6930;background:#302614;color:#ffdb8a}
+.batch-stage.cooling{border-color:#477596;background:#142a39;color:#b8e3ff}
+.vessel-state-badge{display:inline-flex;max-width:100%;padding:5px 9px;border:1px solid #33724f;border-radius:999px;background:#153b27;color:#a8eac0;font-size:12px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}
+.vessel-state-badge.dirty{border-color:#874733;background:#3a2018;color:#ffc0a7}
+.vessel-state-badge.ready{border-color:#33724f;background:#153b27;color:#a8eac0}
+.batch-readings,.tank-readings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:100%}
+.tank-readings span{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0;padding:5px 7px;border-radius:7px;background:#0a1a13;color:var(--muted);font-size:11px}
+.tank-readings b{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.warning-badge.critical{background:#632a23;color:#ffd2c9}
+.warning-badge.warning{background:#573b16;color:#ffe0a2}
+.warning-details[open] .anomaly-confirmed{color:#a6e9bf}
+@media(max-width:700px){.planning-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.timeline-task{gap:8px;padding:10px}.timeline-task .tank-number{flex-basis:40px;width:40px;height:40px}.urgency-badge{flex:0 0 auto}.tank-card.occupied{min-height:0}}
+@media(min-width:701px){.tank-card.occupied{min-height:190px}}
