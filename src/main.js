@@ -836,7 +836,8 @@ function batchDetail() {
       fields[name].inputMode="decimal";
     }
     const shortcuts=document.createElement("div");
-    shortcuts.innerHTML='<button type="button" class="text-button">Tagad</button> <button type="button" class="text-button">Vakar</button> <output></output>';
+    shortcuts.className="measurement-date-shortcuts";
+    shortcuts.innerHTML='<button type="button" class="text-button">Tagad</button> <button type="button" class="text-button">Vakar</button> <output aria-live="polite"></output>';
     fields.measuredAt.after(shortcuts);
     const feedback=document.createElement("small");
     fields.gravity.after(feedback);
@@ -845,7 +846,8 @@ function batchDetail() {
     fix.className="text-button";
     fields.ph.after(fix);
     const help=()=>{
-      shortcuts.querySelector("output").textContent=fields.measuredAt.value.replace("T"," ");
+      const [date,time]=fields.measuredAt.value.split("T");
+      shortcuts.querySelector("output").textContent=date&&time ? date.split("-").reverse().join(".")+" "+time : "";
       const raw=fields.gravity.value.replace(",",".");
       feedback.textContent=/^[01]\.\d{3}$/.test(raw)?"Blīvums · "+Math.round(Number(raw)*1000):"";
       const ph=Number(fields.ph.value.replace(",","."));
@@ -1013,14 +1015,14 @@ function parseMinute(value) {
 
 function measurementTable(batch) {
   if (!batch.measurements.length) return `<div class="empty-state">${icon("Gauge", 34)}<p>Vēl nav neviena mērījuma.</p></div>`;
-  const rows=[...batch.measurements].reverse().map((item) => {
+  const rows=[...batch.measurements].sort((a,b) => Date.parse(b.measuredAt)-Date.parse(a.measuredAt)).map((item) => {
     const canEdit=batch.status!==BATCH_STATUS.FINISHED;
     const op=escapeHtml(state.operators.find(x=>x.id===item.operatorId)?.name||"—");
     const time=new Date(item.measuredAt).toLocaleString("lv-LV",{timeZone:"Europe/Riga",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
     const actions=canEdit?`<span class="measurement-row-actions"><button class="secondary icon-action" data-edit-measurement="${item.id}" aria-label="Labot mērījumu ${time}" title="Labot">${icon("Pencil",15)}</button><button class="delete-measurement icon-action" data-delete-measurement="${item.id}" aria-label="Dzēst mērījumu ${time}" title="Dzēst">${icon("X",15)}</button></span>`:"";
-    return `<tr><td class="measurement-time"><strong>${time}</strong><small>${op}</small></td><td>${measurementActionLabels(batch,item)}</td><td><strong>${item.gravity??"—"}</strong></td><td>${item.ph??"—"}</td><td>${item.temperature==null?"—":`${item.temperature} °C`}</td><td>${item.pressure==null?"—":`${item.pressure} bar`}</td><td>${item.co2Vol==null?"—":`${item.co2Vol} vol`}</td><td>${anomalyDetails(item)}</td><td>${actions}</td></tr>`;
+    return `<tr><td><span class="measurement-time"><strong>${time}</strong><small>${op}</small></span></td><td><strong>${item.gravity??"—"}</strong></td><td>${item.ph??"—"}</td><td>${item.temperature==null?"—":`${item.temperature} °C`}</td><td>${item.pressure==null?"—":`${item.pressure} bar`}</td><td>${item.co2Vol==null?"—":`${item.co2Vol} vol`}</td><td>${measurementActionLabels(batch,item)}</td><td>${anomalyDetails(item)}</td><td>${actions}</td></tr>`;
   }).join("");
-  return `<div class="table-wrap measurement-history-table" role="region" aria-label="Mērījumu vēsture; tabulu var ritināt horizontāli"><table><thead><tr><th>Laiks · operators</th><th>Darbība</th><th>Blīvums</th><th>pH</th><th>Temperatūra</th><th>Spiediens</th><th>CO₂</th><th>Kvalitāte</th><th aria-label="Darbības"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<p class="measurement-history-hint">Velc tabulu uz sāniem, lai redzētu visus mērījumus.</p><div tabindex="0" class="table-wrap measurement-history-table" role="region" aria-label="Mērījumu vēsture; tabulu var ritināt horizontāli"><table><thead><tr><th>Laiks · operators</th><th>Blīvums</th><th>pH</th><th>Temperatūra</th><th>Spiediens</th><th>CO₂</th><th>Darbība</th><th>Kvalitāte</th><th aria-label="Darbības"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 const ANOMALY_LABELS = { gravity_increase: "Blīvums pieaudzis", ph_unusual: "Neparasts pH", temperature_jump: "Strauja temperatūras maiņa", pressure_high: "Spiediens tuvu 2 bar", duplicate: "Iespējams dublikāts", timestamp_old: "Atpakaļdatēts mērījums", timestamp_future: "Laiks ir nākotnē" };

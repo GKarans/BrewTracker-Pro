@@ -106,7 +106,7 @@ async function login(page, apiRequests) {
 }
 
 try {
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 430, height: 780 }, { width: 1365, height: 900 }]) {
     const page = await browser.newPage({ viewport, serviceWorkers: 'block', hasTouch: viewport.width < 700 });
     page.setDefaultTimeout(10000);
     const pageErrors = [];
@@ -116,6 +116,24 @@ try {
     page.on('dialog', (dialog) => dialog.accept());
     await installSyntheticApi(page, apiRequests, testState);
     await login(page, apiRequests);
+    if (viewport.width <= 700) {
+      const layout = await page.locator('.page-heading [data-action="new-batch"]').evaluate((button) => {
+        const nav = document.querySelector('.bottom-nav');
+        const rect = button.getBoundingClientRect();
+        window.scrollBy(0, rect.top - nav.getBoundingClientRect().top + 8);
+        const overlap = button.getBoundingClientRect();
+        const navTop = nav.getBoundingClientRect().top;
+        const hit = document.elementFromPoint(overlap.left + 20, Math.max(overlap.top + 8, navTop + 8));
+        return {
+          position: getComputedStyle(button).position,
+          navColor: getComputedStyle(nav).backgroundColor,
+          bottomBarHasHit: nav.contains(hit),
+        };
+      });
+      assert.equal(layout.position, 'static', 'new batch button stays in dashboard flow');
+      assert.match(layout.navColor, /^rgb\(/, 'mobile navigation is opaque when the page scrolls behind it');
+      assert.ok(layout.bottomBarHasHit, 'the bottom navigation owns the overlap hit target');
+    }
     const sessionButton = page.getByRole('button', { name: /Aktīvais operators: Guntars/ });
     await sessionButton.waitFor();
     if (viewport.width < 700) assert.ok((await sessionButton.boundingBox()).width >= 44);
@@ -150,6 +168,34 @@ try {
     await page.locator('[data-open-batch="synthetic-batch-9"]').click();
     assert.equal(await page.locator('.measurement-history-table tbody tr').count(), 1, 'measurement history renders one compact row per reading');
     assert.equal(await page.locator('.measurement-cards').count(), 0, 'history does not duplicate each reading as a second card');
+    if (viewport.width <= 700) {
+      const shortcutRow = page.locator('.measurement-date-shortcuts');
+      assert.equal(await shortcutRow.evaluate((el) => getComputedStyle(el).display), 'flex');
+      await shortcutRow.getByRole('button', { name: 'Vakar' }).click();
+      const yesterday = await page.locator('#measurement-form [name="measuredAt"]').inputValue();
+      assert.match(await shortcutRow.locator('output').innerText(), /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$/);
+      await shortcutRow.getByRole('button', { name: 'Tagad' }).click();
+      assert.notEqual(await page.locator('#measurement-form [name="measuredAt"]').inputValue(), yesterday);
+    }
+    const tableLayout = await page.locator('.measurement-history-table').evaluate((wrap) => {
+      const table = wrap.querySelector('table');
+      const [heading, value] = [table.tHead.rows[0].cells[0], table.tBodies[0].rows[0].cells[0]];
+      wrap.scrollLeft = wrap.scrollWidth;
+      const result = {
+        group: getComputedStyle(table.tBodies[0]).display,
+        firstCell: getComputedStyle(value).display,
+        aligned: Math.abs(heading.getBoundingClientRect().left - value.getBoundingClientRect().left) < 1,
+        scrolled: wrap.scrollLeft > 0,
+        pageOverflows: document.documentElement.scrollWidth > window.innerWidth,
+      };
+      wrap.scrollLeft = 0;
+      return result;
+    });
+    assert.equal(tableLayout.group, 'table-row-group');
+    assert.equal(tableLayout.firstCell, 'table-cell');
+    assert.ok(tableLayout.aligned, 'measurement header and value cells are aligned');
+    assert.equal(tableLayout.pageOverflows, false, 'measurement table does not widen the page');
+    if (viewport.width <= 700) assert.ok(tableLayout.scrolled, 'only the measurement table scrolls sideways');
     assert.equal(await page.locator('#measurement-form [name="co2MeasurementMethod"]').inputValue(), 'Taprite 2701-BCT');
     const editButton = page.locator('[data-edit-measurement="synthetic-measurement-active"]');
     await editButton.evaluate((button) => button.scrollIntoView({ block: 'center', inline: 'center' }));
